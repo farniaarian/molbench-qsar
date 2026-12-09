@@ -13,10 +13,15 @@ from app.schemas import (
     BackgroundJobOut,
     TargetCreate,
     TargetResolveResponse,
+    TargetSearchHit,
     TargetSummary,
     TargetUpdate,
 )
-from app.services.external_apis import ExternalApiError, resolve_target_metadata
+from app.services.external_apis import (
+    ExternalApiError,
+    resolve_target_metadata,
+    search_uniprot_targets,
+)
 from app.services.jobs import count_new_lab_records_since_last_train, enqueue_chembl_sync
 
 router = APIRouter(prefix="/api/targets", tags=["Targets"])
@@ -68,6 +73,21 @@ def _build_target_summary(db: Session, target: Target) -> TargetSummary:
         active_model_scaffold_r2=active_run.scaffold_r2 if active_run else None,
         active_model_scaffold_rmse=active_run.scaffold_rmse if active_run else None,
     )
+
+
+@router.get("/search", response_model=list[TargetSearchHit])
+def search_targets(
+    q: str = Query(..., min_length=2, max_length=120),
+    limit: int = Query(default=8, ge=1, le=15),
+) -> list[TargetSearchHit]:
+    """Search reviewed protein/enzyme targets in UniProtKB by free-text keyword (e.g., 'tyrosine kinase')."""
+    try:
+        hits = search_uniprot_targets(q, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ExternalApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return [TargetSearchHit(**h) for h in hits]
 
 
 @router.get("/resolve", response_model=TargetResolveResponse)

@@ -155,7 +155,7 @@ export function PredictorPage({ target, onSavedToRegistry, onNavigateTab }: Pred
         <div className="mb-4 flex flex-col gap-2 rounded-lg border border-[#ECEEE9] bg-[#FAFAF8] p-3 sm:flex-row sm:items-end">
           <div className="flex-1">
             <label htmlFor="pubchem-lookup" className="block text-xs font-medium text-[#5A636E]">
-              PubChem Name Lookup (resolves SMILES automatically)
+              PubChem Small-Molecule Lookup (drugs &amp; ligands only — use "+ New" in sidebar to search protein targets)
             </label>
             <input
               id="pubchem-lookup"
@@ -168,7 +168,7 @@ export function PredictorPage({ target, onSavedToRegistry, onNavigateTab }: Pred
                   void handlePubChemLookup()
                 }
               }}
-              placeholder="Type a molecule name (e.g. Orlistat, Cinnamaldehyde, Ethyl cinnamate)..."
+              placeholder="Type a small-molecule drug or compound name (e.g. Orlistat, Imatinib, Cinnamaldehyde)..."
               className="mt-1 w-full rounded-md border border-[#D4D7D0] bg-white px-3 py-1.5 text-sm focus:border-[#0D7A5F] focus:outline-none"
             />
           </div>

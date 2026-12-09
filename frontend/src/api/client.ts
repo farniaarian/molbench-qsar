@@ -33,6 +33,14 @@ export interface TargetResolveResponse {
   sequence_length: number
 }
 
+export interface TargetSearchHit {
+  uniprot_id: string
+  name: string
+  gene: string | null
+  organism: string | null
+  sequence_length: number
+}
+
 export interface TargetCreatePayload {
   name: string
   organism?: string | null
@@ -244,6 +252,8 @@ export const api = {
   // Targets
   listTargets: () => request<TargetSummary[]>('/api/targets'),
   getTarget: (id: number) => request<TargetSummary>(`/api/targets/${id}`),
+  searchTargets: (q: string, limit = 8) =>
+    request<TargetSearchHit[]>(`/api/targets/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   resolveTarget: (params: { uniprot_id?: string; chembl_target_id?: string }) => {
     const qs = new URLSearchParams()
     if (params.uniprot_id) qs.set('uniprot_id', params.uniprot_id)

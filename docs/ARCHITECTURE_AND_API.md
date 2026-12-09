@@ -87,6 +87,7 @@ Interactive OpenAPI/Swagger documentation is available at `/docs`.
 ### Targets & Historical Bioactivity Sync
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
+| `GET` | `/api/targets/search?q=...` | Free-text keyword search over reviewed Swiss-Prot proteins in UniProtKB (e.g., `tyrosine kinase`, `EGFR`, `pancreatic lipase`) |
 | `GET` | `/api/targets/resolve?uniprot_id=...&chembl_target_id=...` | Live metadata + FASTA sequence lookup from ChEMBL / UniProt |
 | `GET` | `/api/targets` | List all targets with record counts, active model metrics & pending lab counts |
 | `POST` | `/api/targets` | Create a new biological target |

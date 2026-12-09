@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Loader2, Search, CheckCircle2 } from 'lucide-react'
-import { api, type TargetSummary } from '../api/client'
+import { Loader2, Search, CheckCircle2, Dna } from 'lucide-react'
+import { api, type TargetSearchHit, type TargetSummary } from '../api/client'
 import { ModalDialog } from './ModalDialog'
 
 interface TargetModalProps {
@@ -10,6 +10,11 @@ interface TargetModalProps {
 }
 
 export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
+  const [keyword, setKeyword] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchHits, setSearchHits] = useState<TargetSearchHit[]>([])
+  const [hasSearched, setHasSearched] = useState(false)
+
   const [uniprotId, setUniprotId] = useState('')
   const [chemblId, setChemblId] = useState('')
   const [name, setName] = useState('')
@@ -23,8 +28,29 @@ export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const handleResolve = async () => {
-    if (!uniprotId.trim() && !chemblId.trim()) {
+  const handleKeywordSearch = async () => {
+    if (keyword.trim().length < 2) {
+      setError('Enter at least 2 characters to search UniProt proteins (e.g. tyrosine kinase, EGFR, lipase).')
+      return
+    }
+    setError(null)
+    setSearching(true)
+    setHasSearched(false)
+    try {
+      const hits = await api.searchTargets(keyword.trim(), 8)
+      setSearchHits(hits)
+      setHasSearched(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Protein keyword search failed.')
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const handleResolve = async (overrideUniprot?: string) => {
+    const uid = (overrideUniprot ?? uniprotId).trim()
+    const cid = overrideUniprot ? '' : chemblId.trim()
+    if (!uid && !cid) {
       setError('Enter a UniProt Accession (e.g., P16233) or ChEMBL Target ID (e.g., CHEMBL1812) to resolve.')
       return
     }
@@ -33,22 +59,31 @@ export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
     setResolving(true)
     try {
       const data = await api.resolveTarget({
-        uniprot_id: uniprotId.trim() || undefined,
-        chembl_target_id: chemblId.trim() || undefined,
+        uniprot_id: uid || undefined,
+        chembl_target_id: cid || undefined,
       })
       setName(data.name)
       setOrganism(data.organism ?? '')
       if (data.uniprot_id) setUniprotId(data.uniprot_id)
-      if (data.chembl_target_id) setChemblId(data.chembl_target_id)
+      setChemblId(data.chembl_target_id ?? '')
       if (data.protein_sequence) setSequence(data.protein_sequence)
       setResolvedMsg(
-        `Resolved ${data.name}${data.sequence_length ? ` (${data.sequence_length} aa sequence loaded)` : ' (sequence unavailable — paste FASTA if using Boltz-2)'}.`,
+        `Resolved ${data.name}${data.chembl_target_id ? ` · ${data.chembl_target_id}` : ''}${data.sequence_length ? ` (${data.sequence_length} aa sequence loaded)` : ' (sequence unavailable — paste FASTA if using Boltz-2)'}.`,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to resolve target metadata.')
     } finally {
       setResolving(false)
     }
+  }
+
+  const handleSelectHit = (hit: TargetSearchHit) => {
+    setUniprotId(hit.uniprot_id)
+    setName(hit.name)
+    setOrganism(hit.organism ?? '')
+    setSearchHits([])
+    setHasSearched(false)
+    void handleResolve(hit.uniprot_id)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -65,6 +100,8 @@ export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
         description: description.trim() || null,
         auto_retrain_threshold: autoRetrainThreshold,
       })
+      setKeyword('')
+      setSearchHits([])
       setUniprotId('')
       setChemblId('')
       setName('')
@@ -86,11 +123,73 @@ export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
       open={open}
       onClose={onClose}
       title="Register Biological Target"
-      subtitle="Auto-resolve protein metadata & FASTA sequence from UniProt / ChEMBL or enter manually."
+      subtitle="Search any protein/enzyme by keyword (UniProtKB) or resolve by UniProt / ChEMBL ID."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Free-text Protein / Enzyme Keyword Search */}
+        <div className="rounded-lg border border-[#CBE7DF] bg-[#F5FBF9] p-3.5">
+          <label htmlFor="target-keyword-search" className="flex items-center gap-1.5 text-xs font-semibold text-[#0B5D48]">
+            <Dna className="h-3.5 w-3.5" />
+            Search Protein / Enzyme by Name (UniProtKB)
+          </label>
+          <div className="mt-1.5 flex gap-2">
+            <input
+              id="target-keyword-search"
+              type="text"
+              autoFocus
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void handleKeywordSearch()
+                }
+              }}
+              placeholder="e.g. tyrosine kinase, EGFR, pancreatic lipase, COX-2..."
+              className="w-full rounded-md border border-[#BBDCD2] bg-white px-3 py-1.5 text-sm focus:border-[#0D7A5F] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleKeywordSearch}
+              disabled={searching}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#0D7A5F] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0A624C] disabled:opacity-50"
+            >
+              {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+              Search
+            </button>
+          </div>
+          {searchHits.length > 0 && (
+            <ul className="mt-2 max-h-44 divide-y divide-[#E4E6E1] overflow-y-auto rounded-md border border-[#D4D7D0] bg-white">
+              {searchHits.map((hit) => (
+                <li key={hit.uniprot_id}>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectHit(hit)}
+                    className="flex w-full items-start justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-[#EBF7F3]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-[#14171A]">{hit.name}</div>
+                      <div className="text-[11px] text-[#5A636E]">
+                        {hit.organism || 'Unknown organism'}
+                        {hit.gene ? ` · Gene ${hit.gene}` : ''} · {hit.sequence_length} aa
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded bg-[#F2F3EF] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0B5D48]">
+                      {hit.uniprot_id}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {hasSearched && searchHits.length === 0 && (
+            <p className="mt-2 text-[11px] text-[#5A636E]">No reviewed UniProt proteins matched that keyword.</p>
+          )}
+        </div>
+
+        {/* Direct ID Resolver */}
         <div className="rounded-lg border border-[#E4E6E1] bg-[#FAFAF8] p-3.5">
-          <p className="mb-2.5 text-xs font-medium text-[#374151]">Live Database Resolver (Optional)</p>
+          <p className="mb-2 text-xs font-medium text-[#374151]">Or Resolve by Exact Identifier</p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label htmlFor="resolve-uniprot" className="block text-xs font-medium text-[#5A636E]">
@@ -101,8 +200,7 @@ export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
                 type="text"
                 value={uniprotId}
                 onChange={(e) => setUniprotId(e.target.value)}
-                placeholder="e.g. P16233"
-                autoFocus
+                placeholder="e.g. P16233 or P00533"
                 className="mt-1 w-full rounded-md border border-[#D4D7D0] bg-white px-3 py-1.5 font-mono text-sm focus:border-[#0D7A5F] focus:outline-none"
               />
             </div>
@@ -121,15 +219,15 @@ export function TargetModal({ open, onClose, onCreated }: TargetModalProps) {
             </div>
           </div>
           <div className="mt-2.5 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[#6B7280]">Fetches official target name, organism &amp; FASTA sequence.</span>
+            <span className="text-[11px] text-[#6B7280]">Fetches official ChEMBL Target ID, organism &amp; FASTA sequence.</span>
             <button
               type="button"
-              onClick={handleResolve}
+              onClick={() => void handleResolve()}
               disabled={resolving}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#0D7A5F] bg-white px-3 py-1.5 text-xs font-medium text-[#0D7A5F] transition-colors hover:bg-[#0D7A5F]/5 disabled:opacity-50"
             >
               {resolving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-              Auto-Resolve
+              Auto-Resolve ID
             </button>
           </div>
           {resolvedMsg && (

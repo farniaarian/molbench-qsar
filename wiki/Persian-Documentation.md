@@ -50,12 +50,26 @@ $$\mathrm{pIC}_{50}^{\text{Boltz-2}} = 6 - y, \qquad \Delta G_{\text{est}} \appr
 
 ---
 
-## مطالعه موردی زنده (مهار آنزیم لیپاز پانکراس)
+## مطالعه موردی زنده: چگونگی آموزش، مقایسه ۳ مدل و علت انتخاب مدل برتر
 
-نتایج ثبت‌شده روی سرور زنده [medic.cinnamonroll.ir](https://medic.cinnamonroll.ir) بدون هیچ داده هاردکدشده:
+نتایج واقعی ثبت‌شده روی سرور زنده [medic.cinnamonroll.ir](https://medic.cinnamonroll.ir) بدون هیچ داده هاردکدشده:
 
-- **لیپاز پانکراس خوکی (`P00591` / `Porcine PPL` — استاندارد آزمایشگاهی `in-vitro`):** `369` رکورد دقیق `IC50` (`278` مولکول یکتا از `BindingDB` و `PubChem BioAssay`)، مدل برتر `RandomForest` با `Random R² = 0.878` (`RMSE = 0.341`) و `Murcko Scaffold RMSE = 0.648`.
-- **لیپاز پانکراس انسان (`P16233` / `CHEMBL1812`):** `229` رکورد دقیق `IC50` (`109` مولکول یکتا از `ChEMBL`، `BindingDB` و `PubChem`)، مدل برتر `RandomForest` با `Random R² = 0.604` و بهبود خودکار `Scaffold RMSE` از `0.766` به `0.716` در چرخه `Auto-Retrain`.
+### ۱. مقایسه کامل ۳ الگوریتم روی لیپاز پانکراس خوکی (`P00591` — `278` مولکول یکتا از `369` رکورد `BindingDB` و `PubChem`)
+
+| الگوریتم | `Murcko Scaffold R²` | `Scaffold RMSE` | `Scaffold MAE` | `Random R²` | `Random RMSE` | هایپرپارامترهای تیون‌شده |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`RandomForest` (مدل منتخب)** | **0.192** | **0.648** | **0.510** | 0.878 | 0.341 | `n_estimators=400, max_depth=12, max_features=0.5` |
+| `XGBoost` | 0.131 | 0.672 | 0.531 | **0.891** | **0.321** | `n_estimators=400, max_depth=6, lr=0.06, reg_lambda=10` |
+| `LightGBM` | 0.117 | 0.678 | 0.543 | 0.869 | 0.353 | `n_estimators=150, num_leaves=15, lr=0.06` |
+
+### ۲. مقایسه و تکامل خودکار (`v1` به `v2`) روی لیپاز پانکراس انسان (`P16233` — `109` مولکول یکتا از `229` رکورد)
+
+- **نسخه `v1` (فقط `ChEMBL` با `68` مولکول):** `RandomForest` با `Scaffold RMSE = 0.766` انتخاب شد (`XGBoost: 0.776`، `LightGBM: 0.810`).
+- **نسخه `v2` (بازآموزش خودکار پس از افزودن `BindingDB` و `PubChem` با `109` مولکول):** `RandomForest` با `Scaffold RMSE = 0.716` (`Random R² = 0.604`) نسبت به `LightGBM` (`Scaffold RMSE = 0.732`, `Random R² = 0.757`) و `XGBoost` (`Scaffold RMSE = 0.760`, `Random R² = 0.674`) برنده شد و به‌طور خودکار جایگزین `v1` گردید.
+
+### ۳. چرا با وجود `Random R²` بالاترِ `XGBoost` و `LightGBM`، مدل `RandomForest` انتخاب شد؟
+
+در فضای با ابعاد بالا و خلوت اثرانگشت‌های مولکولی (`2055` ویژگی در برابر `109` تا `278` مولکول)، الگوریتم‌های بوستینگ (`XGBoost` و `LightGBM`) با یادگیری ترتیبی خطاها، الگوهای تکراری خانواده‌های شیمیایی موجود در مجموعه آموزش را بسیار دقیق حفظ می‌کنند و در **`Random Split`** امتیاز بالاتری می‌گیرند؛ اما روی اسکلت‌های شیمیایی کاملاً دیده‌نشده (**`Murcko Scaffold Split`**) کمی بیش‌برازش (`Overfitting`) نشان می‌دهند. در مقابل، **`RandomForest`** به دلیل میانگین‌گیری بوت‌استرپ (`Bagging`) و محدودسازی عمق (`max_depth=12`) واریانس کمتر و خطای کمتری روی مولکول‌های جدید دارد. به همین دلیل معیار رسمی انتخاب `Champion` در `MolBench`، **کمترین `Murcko Scaffold RMSE`** تعیین شده است.
 
 ---
 

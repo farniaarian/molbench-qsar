@@ -104,14 +104,29 @@ $$
 
 As an applied demonstration on [`medic.cinnamonroll.ir`](https://medic.cinnamonroll.ir), two pancreatic triacylglycerol lipase targets were populated dynamically from public bioactivity repositories (**ChEMBL**, **BindingDB**, and **PubChem BioAssay** — zero hardcoded compounds in source code) and evaluated on the cinnamon-derived thesis panel (**Cinnamaldehyde** and **Ethyl cinnamate**) versus gold-standard **Orlistat**:
 
-### Trained Target Performance
+### Empirical Multi-Model Arena & Why `RandomForest` Was Selected
 
-| Target (UniProt / ChEMBL) | Data Sources | Exact $\mathrm{IC}_{50}$ Records | Unique Molecules | Active Champion | Random Split ($R^2$ / RMSE) | Murcko Scaffold ($R^2$ / RMSE) |
-| :--- | :--- | ---: | ---: | :--- | ---: | ---: |
-| **Porcine Pancreatic Lipase (`P00591` / `CHEMBL1687677`)** | BindingDB + PubChem BioAssay | 369 | 278 | `RandomForest` (`v1`) | **0.878** / **0.341** | **0.192** / **0.648** |
-| **Human Pancreatic Lipase (`P16233` / `CHEMBL1812`)** | ChEMBL + BindingDB + PubChem | 229 | 109 | `RandomForest` (`v2`) | **0.604** / **0.374** | -0.860 / **0.716** |
+Every training run tunes **Random Forest**, **XGBoost**, and **LightGBM** via 3-fold `RandomizedSearchCV` inside the Bemis–Murcko training fold and evaluates each tuned estimator on both **Murcko Scaffold Split** (unseen chemical scaffolds) and **Random Split**:
 
-> Notice the pedagogical value of reporting both splits: the smaller human corpus ($N = 109$) displays a wide scaffold generalization gap, whereas the larger porcine PPL corpus ($N = 278$, standard *in-vitro* screening ortholog) reaches $R^2 = 0.878$ (random) and reduces Murcko scaffold RMSE to $0.648$ $\mathrm{pIC}_{50}$ units.
+#### Target A — Porcine Pancreatic Lipase (`P00591` / `CHEMBL1687677`, $N = 278$ unique molecules from 369 BindingDB + PubChem BioAssay records)
+
+| Algorithm | Murcko Scaffold $R^2$ | Murcko Scaffold RMSE | Murcko Scaffold MAE | Random $R^2$ | Random RMSE | Random MAE | Selected Tuned Hyperparameters |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`RandomForest` (Champion)** | **0.192** | **0.648** | **0.510** | 0.878 | 0.341 | 0.224 | `n_estimators=400, max_depth=12, max_features=0.5, min_samples_split=2, min_samples_leaf=1` |
+| `XGBoost` | 0.131 | 0.672 | 0.531 | **0.891** | **0.321** | **0.165** | `n_estimators=400, max_depth=6, lr=0.06, subsample=0.85, colsample_bytree=0.4, reg_lambda=10` |
+| `LightGBM` | 0.117 | 0.678 | 0.543 | 0.869 | 0.353 | 0.209 | `n_estimators=150, num_leaves=15, lr=0.06, subsample=0.75, colsample_bytree=0.4, min_child_samples=5` |
+
+#### Target B — Human Pancreatic Lipase (`P16233` / `CHEMBL1812`, `v2`: $N = 109$ unique molecules from 229 ChEMBL + BindingDB + PubChem records)
+
+| Algorithm | Murcko Scaffold $R^2$ | Murcko Scaffold RMSE | Murcko Scaffold MAE | Random $R^2$ | Random RMSE | Random MAE | Promotion Progression |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`RandomForest` (Champion `v2`)** | **-0.860** | **0.716** | **0.543** | 0.604 | 0.374 | 0.262 | Auto-promoted over `v1` ($N=68$, Scaffold RMSE `0.7664` $\to$ `0.7162`) |
+| `LightGBM` | -0.944 | 0.732 | 0.585 | **0.757** | **0.293** | **0.170** | Challenger |
+| `XGBoost` | -1.096 | 0.760 | 0.558 | 0.674 | 0.339 | 0.183 | Challenger |
+
+#### Scientific Rationale: The Random-vs-Scaffold Selection Reversal
+
+A critical empirical finding across **both** lipase targets is that **boosting models (`XGBoost` / `LightGBM`) appear superior under Random Split** ($R^2 = 0.891$ and $0.757$), yet **bagged `RandomForest` consistently achieves the lowest error under Bemis–Murcko Scaffold Split** (`RMSE = 0.648` vs `0.672/0.678` on `P00591`, and `0.716` vs `0.732/0.760` on `P16233`). In the high-dimensional, sparse-fingerprint small-sample regime ($p = 2055 \gg N \in [109, 278]$), sequential residual boosting fits fine-grained congeneric scaffold bit interactions that excel at interpolating within known chemical series (Random Split) but exhibit higher variance under scaffold shift. Bootstrap aggregation (`RandomForest` with `max_depth=12` and `max_features=0.5`) dampens this variance, which is precisely why **MolBench enforces Murcko Scaffold RMSE — not Random Split $R^2$ — as the Champion promotion gate**. Full run-by-run evolution (`v1` $\to$ `v2`) is detailed in [`docs/CASE_STUDY_PANCREATIC_LIPASE.md`](docs/CASE_STUDY_PANCREATIC_LIPASE.md).
 
 ### Real-Time QSAR Inference on Reference Panel (Porcine PPL `P00591`, $N = 278$)
 

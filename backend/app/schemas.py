@@ -52,6 +52,14 @@ class TargetResolveResponse(BaseModel):
     sequence_length: int = 0
 
 
+class TargetSearchHit(BaseModel):
+    uniprot_id: str
+    name: str
+    gene: Optional[str] = None
+    organism: Optional[str] = None
+    sequence_length: int = 0
+
+
 class TargetSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

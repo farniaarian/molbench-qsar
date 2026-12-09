@@ -33,6 +33,60 @@ def _http_session() -> requests.Session:
     return session
 
 
+def search_uniprot_targets(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
+    """Search reviewed Swiss-Prot protein targets in UniProtKB by free-text keyword."""
+    cleaned = " ".join(query.strip().split())
+    if len(cleaned) < 2 or len(cleaned) > 120:
+        raise ValueError("Search query must be 2–120 characters.")
+    # Strip characters that could break UniProt Lucene syntax
+    safe_query = re.sub(r'["()\\/:*?<>|{}\[\]^~]', " ", cleaned).strip()
+    if len(safe_query) < 2:
+        raise ValueError("Search query contains no valid keywords.")
+
+    lucene = f"({safe_query}) AND (reviewed:true)"
+    url = f"{UNIPROT_BASE}/search"
+    timeout = min(get_settings().external_http_timeout_seconds, 15)
+    try:
+        resp = _http_session().get(
+            url,
+            params={
+                "query": lucene,
+                "format": "json",
+                "size": min(max(limit, 1), 15),
+                "fields": "accession,protein_name,organism_name,gene_primary,length",
+            },
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        results = resp.json().get("results") or []
+    except requests.RequestException as exc:
+        raise ExternalApiError(f"UniProt target search failed: {exc}") from exc
+
+    hits: list[dict[str, Any]] = []
+    for item in results:
+        acc = item.get("primaryAccession")
+        if not acc:
+            continue
+        pdesc = item.get("proteinDescription") or {}
+        rec_name = (pdesc.get("recommendedName") or {}).get("fullName", {}).get("value")
+        sub_names = pdesc.get("submissionNames") or []
+        sub_name = sub_names[0].get("fullName", {}).get("value") if sub_names else None
+        genes = item.get("genes") or []
+        gene_primary = (genes[0].get("geneName") or {}).get("value") if genes else None
+        org = (item.get("organism") or {}).get("scientificName")
+        seq_len = int((item.get("sequence") or {}).get("length") or 0)
+        hits.append(
+            {
+                "uniprot_id": str(acc),
+                "name": str(rec_name or sub_name or acc),
+                "gene": gene_primary,
+                "organism": org,
+                "sequence_length": seq_len,
+            }
+        )
+    return hits
+
+
 def fetch_uniprot_fasta(uniprot_id: str) -> Optional[str]:
     """Fetch a clean amino acid sequence from UniProt FASTA endpoint."""
     cleaned = uniprot_id.strip().upper()
