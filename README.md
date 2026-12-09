@@ -12,7 +12,7 @@
 
 **A leak-free, multi-target cheminformatics and active-learning web platform that integrates historical bioactivity ingestion (`ChEMBL`, `BindingDB`, `PubChem`), Murcko-scaffold-validated `QSAR` modeling, Tanimoto Applicability Domain estimation, continuous wet-lab feedback retraining, and four-way benchmarking against `Boltz-2` co-folding and `AutoDock Vina`.**
 
-[Live Research Workbench (`medic.cinnamonroll.ir`)](https://medic.cinnamonroll.ir) · [Mathematical Methodology](docs/METHODOLOGY.md) · [Boltz-2 & Benchmark Protocol](docs/BOLTZ2_AND_BENCHMARK.md) · [Architecture & REST API](docs/ARCHITECTURE_AND_API.md) · [مستندات فارسی (Persian Guide)](docs/README.fa.md)
+[Live Research Workbench (`medic.cinnamonroll.ir`)](https://medic.cinnamonroll.ir) · [Scientific Wiki](wiki/Home.md) · [Mathematical Methodology](docs/METHODOLOGY.md) · [Case Study: Pancreatic Lipase](docs/CASE_STUDY_PANCREATIC_LIPASE.md) · [Boltz-2 & Benchmark Protocol](docs/BOLTZ2_AND_BENCHMARK.md) · [Architecture & REST API](docs/ARCHITECTURE_AND_API.md) · [مستندات فارسی (Persian Guide)](docs/README.fa.md)
 
 </div>
 
