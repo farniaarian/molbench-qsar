@@ -1,0 +1,26 @@
+# Core Web & Server
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+pydantic==2.10.6
+pydantic-settings==2.8.1
+
+# Database
+sqlalchemy==2.0.39
+
+# Cheminformatics & External APIs
+rdkit==2024.9.6
+requests==2.32.3
+pyyaml==6.0.2
+
+# Machine Learning & Data
+numpy==2.2.4
+pandas==2.2.3
+scikit-learn==1.6.1
+xgboost==2.1.4
+lightgbm==4.6.0
+joblib==1.4.2
+
+# Testing
+pytest==8.3.5
+httpx==0.28.1

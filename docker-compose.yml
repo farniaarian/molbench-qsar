@@ -1,0 +1,17 @@
+services:
+  medic:
+    build: .
+    container_name: medic_app
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MEDIC_PORT:-8005}:8000"
+    environment:
+      APP_NAME: "${APP_NAME:-MolBench QSAR Platform}"
+      ENVIRONMENT: "${ENVIRONMENT:-production}"
+      DATABASE_URL: "${DATABASE_URL:-sqlite:////data/molbench.db}"
+      STORAGE_DIR: "/data"
+      STATIC_DIR: "/app/static"
+      CORS_ORIGINS: "${CORS_ORIGINS:-https://medic.cinnamonroll.ir,http://localhost:8005,http://127.0.0.1:8005}"
+      DEFAULT_AUTO_RETRAIN_THRESHOLD: "${DEFAULT_AUTO_RETRAIN_THRESHOLD:-5}"
+    volumes:
+      - ./data:/data

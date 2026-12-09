@@ -1,0 +1,311 @@
+"""Pydantic v2 request and response schemas with strict validation."""
+
+from datetime import datetime
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+# ---------------------------------------------------------------------------
+# Targets
+# ---------------------------------------------------------------------------
+class TargetCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    organism: Optional[str] = Field(default=None, max_length=120)
+    uniprot_id: Optional[str] = Field(default=None, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    chembl_target_id: Optional[str] = Field(default=None, max_length=32, pattern=r"^CHEMBL\d+$")
+    protein_sequence: Optional[str] = Field(default=None, max_length=20000)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    auto_retrain_threshold: int = Field(default=5, ge=0, le=1000)
+
+    @field_validator("protein_sequence")
+    @classmethod
+    def clean_sequence(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = "".join(line.strip() for line in value.splitlines() if not line.startswith(">"))
+        cleaned = cleaned.replace(" ", "").upper()
+        if not cleaned:
+            return None
+        allowed = set("ACDEFGHIKLMNPQRSTVWYBXZOU")
+        if any(ch not in allowed for ch in cleaned):
+            raise ValueError("Protein sequence contains invalid amino acid characters.")
+        return cleaned
+
+
+class TargetUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    organism: Optional[str] = Field(default=None, max_length=120)
+    uniprot_id: Optional[str] = Field(default=None, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    chembl_target_id: Optional[str] = Field(default=None, max_length=32, pattern=r"^CHEMBL\d+$")
+    protein_sequence: Optional[str] = Field(default=None, max_length=20000)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    auto_retrain_threshold: Optional[int] = Field(default=None, ge=0, le=1000)
+
+
+class TargetResolveResponse(BaseModel):
+    name: str
+    organism: Optional[str] = None
+    uniprot_id: Optional[str] = None
+    chembl_target_id: Optional[str] = None
+    protein_sequence: Optional[str] = None
+    sequence_length: int = 0
+
+
+class TargetSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    organism: Optional[str]
+    uniprot_id: Optional[str]
+    chembl_target_id: Optional[str]
+    has_sequence: bool
+    sequence_length: int
+    description: Optional[str]
+    auto_retrain_threshold: int
+    last_chembl_sync_at: Optional[datetime]
+    created_at: datetime
+
+    total_measurements: int
+    chembl_count: int
+    lab_count: int
+    benchmark_count: int
+    boltz_count: int
+    new_lab_records_since_last_train: int
+    active_model_version: Optional[str]
+    active_model_algorithm: Optional[str]
+    active_model_scaffold_r2: Optional[float]
+    active_model_scaffold_rmse: Optional[float]
+
+
+# ---------------------------------------------------------------------------
+# Measurements / Data Collection
+# ---------------------------------------------------------------------------
+class MeasurementCreate(BaseModel):
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+    smiles: str = Field(..., min_length=1, max_length=1000)
+    source: Literal["wet_lab", "csv_import", "candidate"] = "wet_lab"
+    is_benchmark_compound: bool = False
+    include_in_training: bool = True
+    ic50_nm: Optional[float] = Field(default=None, gt=0.0, lt=1e12)
+    autodock_affinity_kcal: Optional[float] = Field(default=None, ge=-50.0, le=50.0)
+    assay_notes: Optional[str] = Field(default=None, max_length=2000)
+    submitted_by: Optional[str] = Field(default=None, max_length=120)
+
+
+class MeasurementUpdate(BaseModel):
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+    source: Optional[Literal["wet_lab", "csv_import", "candidate", "chembl"]] = None
+    is_benchmark_compound: Optional[bool] = None
+    include_in_training: Optional[bool] = None
+    ic50_nm: Optional[float] = Field(default=None, gt=0.0, lt=1e12)
+    autodock_affinity_kcal: Optional[float] = Field(default=None, ge=-50.0, le=50.0)
+    assay_notes: Optional[str] = Field(default=None, max_length=2000)
+    submitted_by: Optional[str] = Field(default=None, max_length=120)
+
+
+class MeasurementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    target_id: int
+    compound_name: Optional[str]
+    smiles: str
+    canonical_smiles: str
+    chembl_molecule_id: Optional[str]
+    source: str
+    is_benchmark_compound: bool
+    include_in_training: bool
+    ic50_nm: Optional[float]
+    pic50: Optional[float]
+    autodock_affinity_kcal: Optional[float]
+    assay_notes: Optional[str]
+    submitted_by: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+
+
+class MeasurementListResponse(BaseModel):
+    items: list[MeasurementOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class CsvImportResponse(BaseModel):
+    inserted: int
+    skipped_invalid: int
+    errors: list[str]
+    auto_retrain_triggered: bool = False
+    auto_retrain_job_id: Optional[int] = None
+
+
+# ---------------------------------------------------------------------------
+# Real-Time Prediction & Descriptors
+# ---------------------------------------------------------------------------
+class DescriptorsOut(BaseModel):
+    mol_wt: float
+    logp: float
+    hbd: int
+    hba: int
+    tpsa: float
+    rotatable_bonds: int
+    qed: float
+    lipinski_violations: int
+    lipinski_pass: bool
+
+
+class PredictRequest(BaseModel):
+    smiles: str = Field(..., min_length=1, max_length=1000)
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+
+
+class BatchPredictRequest(BaseModel):
+    compounds: list[PredictRequest] = Field(..., min_length=1, max_length=100)
+
+
+class PredictionOut(BaseModel):
+    compound_name: Optional[str]
+    input_smiles: str
+    canonical_smiles: str
+    model_version: str
+    model_algorithm: str
+
+    predicted_pic50: float
+    predicted_ic50_nm: float
+    predicted_ic50_um: float
+    potency_tier: Literal["High", "Moderate", "Low"]
+
+    # Applicability Domain & Uncertainty
+    max_tanimoto_similarity: float
+    nearest_training_smiles: Optional[str]
+    in_applicability_domain: bool
+    domain_status: Literal["High Confidence", "Moderate Confidence", "Extrapolation Warning"]
+    uncertainty_std: Optional[float] = None
+
+    descriptors: DescriptorsOut
+    structure_svg: str
+
+
+class PubChemLookupResponse(BaseModel):
+    query: str
+    cid: int
+    iupac_name: Optional[str] = None
+    canonical_smiles: str
+    molecular_formula: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Training & Model Runs
+# ---------------------------------------------------------------------------
+class TrainRequest(BaseModel):
+    tune_hyperparameters: bool = True
+    n_iter_search: int = Field(default=12, ge=3, le=40)
+    exclude_benchmark_from_training: bool = True
+    auto_promote: bool = True
+
+
+class ModelRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    target_id: int
+    version_tag: str
+    best_algorithm: str
+    is_active: bool
+    promotion_reason: Optional[str]
+    n_total_molecules: int
+    n_chembl_records: int
+    n_lab_records: int
+    n_excluded_benchmark: int
+    random_r2: float
+    random_rmse: float
+    random_mae: float
+    scaffold_r2: float
+    scaffold_rmse: float
+    scaffold_mae: float
+    leaderboard: dict[str, Any]
+    best_params: dict[str, Any]
+    created_at: datetime
+
+
+class BackgroundJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    target_id: int
+    job_type: str
+    status: str
+    progress_message: Optional[str]
+    result_summary: Optional[dict[str, Any]]
+    error_message: Optional[str]
+    created_at: datetime
+    started_at: Optional[datetime]
+    finished_at: Optional[datetime]
+
+
+# ---------------------------------------------------------------------------
+# Boltz-2 & Unified Benchmark
+# ---------------------------------------------------------------------------
+class BoltzManualImportRequest(BaseModel):
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+    smiles: str = Field(..., min_length=1, max_length=1000)
+    affinity_pred_value: float = Field(..., ge=-10.0, le=10.0)
+    affinity_probability_binary: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    source_filename: Optional[str] = Field(default=None, max_length=255)
+
+
+class BoltzPredictionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    target_id: int
+    compound_name: Optional[str]
+    canonical_smiles: str
+    affinity_pred_value: float
+    affinity_probability_binary: Optional[float]
+    predicted_pic50: float
+    predicted_ic50_nm: float
+    predicted_ic50_um: float
+    estimated_delta_g_kcal: float
+    source_filename: Optional[str]
+    created_at: datetime
+
+
+class BenchmarkRow(BaseModel):
+    measurement_id: int
+    compound_name: Optional[str]
+    canonical_smiles: str
+    source: str
+    is_benchmark_compound: bool
+
+    wet_lab_ic50_nm: Optional[float] = None
+    wet_lab_pic50: Optional[float] = None
+    autodock_affinity_kcal: Optional[float] = None
+
+    qsar_pic50: Optional[float] = None
+    qsar_ic50_nm: Optional[float] = None
+    qsar_max_tanimoto: Optional[float] = None
+    qsar_abs_error_pic50: Optional[float] = None
+
+    boltz_affinity_pred_value: Optional[float] = None
+    boltz_probability: Optional[float] = None
+    boltz_pic50: Optional[float] = None
+    boltz_ic50_nm: Optional[float] = None
+    boltz_abs_error_pic50: Optional[float] = None
+
+    lipinski_pass: bool
+    qed: float
+    mol_wt: float
+    logp: float
+
+
+class BenchmarkSummaryResponse(BaseModel):
+    target_id: int
+    target_name: str
+    active_model_version: Optional[str]
+    active_model_algorithm: Optional[str]
+    rows: list[BenchmarkRow]
+    qsar_mae_vs_wet_lab: Optional[float] = None
+    boltz_mae_vs_wet_lab: Optional[float] = None
