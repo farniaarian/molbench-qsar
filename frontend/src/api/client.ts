@@ -128,6 +128,67 @@ export interface PubChemLookupResponse {
   molecular_formula: string | null
 }
 
+export interface IC50EstimateInput {
+  smiles: string
+  compound_name?: string | null
+  autodock_affinity_kcal?: number | null
+  boltz_affinity_pred_value?: number | null
+  boltz_probability?: number | null
+  is_reference?: boolean
+  hill_slope?: number
+}
+
+export interface ModalityEstimate {
+  method: string
+  pic50: number
+  ic50_nm: number
+  ic50_um: number
+  weight: number
+  note: string
+}
+
+export interface DoseResponsePoint {
+  log10_conc_nm: number
+  conc_nm: number
+  inhibition_pct: number
+  ci_low_pct: number
+  ci_high_pct: number
+}
+
+export interface IC50EstimateResult {
+  compound_name: string | null
+  input_smiles: string
+  canonical_smiles: string
+  is_reference: boolean
+  model_version: string
+  model_algorithm: string
+  consensus_pic50: number
+  consensus_ic50_nm: number
+  consensus_ic50_um: number
+  pic50_ci_low: number
+  pic50_ci_high: number
+  ic50_nm_ci_low: number
+  ic50_nm_ci_high: number
+  uncertainty_std: number
+  potency_tier: 'High' | 'Moderate' | 'Low'
+  relative_potency_vs_reference: number | null
+  max_tanimoto_similarity: number
+  nearest_training_smiles: string | null
+  in_applicability_domain: boolean
+  domain_status: 'High Confidence' | 'Moderate Confidence' | 'Extrapolation Warning'
+  modalities: ModalityEstimate[]
+  descriptors: Descriptors
+  structure_svg: string
+  dose_response_curve: DoseResponsePoint[]
+}
+
+export interface IC50PanelEstimateResponse {
+  model_version: string
+  model_algorithm: string
+  reference_compound: string | null
+  results: IC50EstimateResult[]
+}
+
 export interface SplitMetrics {
   r2: number
   rmse: number
@@ -321,6 +382,12 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ smiles, compound_name: compoundName || null }),
+    }),
+  estimateIC50Panel: (targetId: number, compounds: IC50EstimateInput[]) =>
+    request<IC50PanelEstimateResponse>(`/api/targets/${targetId}/estimate-ic50/panel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ compounds }),
     }),
   lookupPubChem: (name: string) =>
     request<PubChemLookupResponse>(`/api/chemistry/pubchem-lookup?name=${encodeURIComponent(name)}`),

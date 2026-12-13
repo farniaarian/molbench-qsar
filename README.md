@@ -87,14 +87,17 @@ Each prediction reports two quantitative reliability diagnostics:
   stratified into **High Confidence** ($T_{\max} \ge 0.55$), **Moderate Confidence** ($0.30 \le T_{\max} < 0.55$), and **Extrapolation Warning** ($T_{\max} < 0.30$).
 - **Cross-Family Disagreement ($\sigma_{\mathrm{ens}}$):** Standard deviation of $\mathrm{pIC}_{50}$ predictions across `RandomForest`, `XGBoost`, and `LightGBM`.
 
-### 5. Boltz-2 Thermodynamic Harmonization
-**Boltz-2** predicts $y = \texttt{affinity\_pred\_value} = \log_{10}(\mathrm{IC}_{50,\mu\mathrm{M}})$ and binding probability $P(\text{bind}) \in [0,1]$. MolBench converts these outputs directly onto the molar $\mathrm{pIC}_{50}$ and free-energy scales ($RT \ln 10 \approx 1.364\;\mathrm{kcal/mol}$ at $298\;\mathrm{K}$):
+### 5. In-Silico $\mathrm{IC}_{50}$ Recovery, Multi-Modal Fusion & Hill Curve Simulation
+When wet-lab $\mathrm{IC}_{50}$ measurements are unavailable or compromised (e.g., degraded enzyme batches or assay interference), MolBench recovers missing $\mathrm{IC}_{50}$ values from `SMILES` alone or by fusing `QSAR ML` with optional **AutoDock Vina** ($\Delta G$) and **Boltz-2** scores:
 
-$$
-\mathrm{pIC}_{50}^{\text{Boltz-2}} = 6 - y, \qquad
-\mathrm{IC}_{50,\mathrm{nM}}^{\text{Boltz-2}} = 10^{y + 3}, \qquad
-\Delta G_{\text{est}} \approx -(6 - y) \times 1.364\;\mathrm{kcal/mol}
-$$
+- **Thermodynamic Docking Conversion ($298.15\;\mathrm{K}$):** $\mathrm{p}K_i = -\Delta G / (RT \ln 10) \approx -\Delta G / 1.3643$ (under Cheng–Prusoff competitive conditions, $\mathrm{IC}_{50} \approx K_i$).
+- **Boltz-2 Thermodynamic Harmonization:** For $y = \texttt{affinity\_pred\_value} = \log_{10}(\mathrm{IC}_{50,\mu\mathrm{M}})$,
+  $$
+  \mathrm{pIC}_{50}^{\text{Boltz-2}} = 6 - y, \qquad
+  \mathrm{IC}_{50,\mathrm{nM}}^{\text{Boltz-2}} = 10^{y + 3}, \qquad
+  \Delta G_{\text{est}} \approx -(6 - y) \times 1.364\;\mathrm{kcal/mol}
+  $$
+- **AD-Weighted Consensus & Hill Dose–Response Curves:** Modality weights adapt dynamically to $T_{\max}$, producing a calibrated **95% Prediction Interval**, **Relative Potency Fold-Ratio** against a designated Gold Standard reference, and simulated Hill–Langmuir inhibition curves ($\%\,\mathrm{Inhibition}(C) = 100 / [1 + (\mathrm{IC}_{50}/C)^{n_H}]$).
 
 ---
 

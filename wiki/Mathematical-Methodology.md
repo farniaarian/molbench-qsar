@@ -111,7 +111,39 @@ For any query molecule $\mathbf{f}_q$ at inference time:
 
 ---
 
-## 6. Continuous-Learning & Champion/Challenger Promotion
+## 6. In-Silico $\mathrm{IC}_{50}$ Recovery, Multi-Modal Fusion & Hill Curve Simulation
+
+When wet-lab enzyme assays fail (e.g., degraded or inactive enzyme batches, turbid/colored plant extracts interfering with spectrophotometric readouts) or during pre-assay screening, MolBench recovers missing $\mathrm{IC}_{50}$ estimates solely from molecular structure (`SMILES`) and any available in-silico scores (`AutoDock Vina` $\Delta G$, `Boltz-2` affinity):
+
+### 6.1 Thermodynamic Docking Conversion ($\Delta G \to \mathrm{p}K_i$)
+When an `AutoDock` / `AutoDock Vina` binding free energy $\Delta G$ ($\mathrm{kcal/mol}$) is provided, MolBench converts it to molar dissociation potency at standard temperature $T = 298.15\;\mathrm{K}$ ($R = 1.9872 \times 10^{-3}\;\mathrm{kcal\cdot mol^{-1}\cdot K^{-1}}$, $RT\ln 10 \approx 1.3643\;\mathrm{kcal/mol}$):
+
+$$
+\mathrm{p}K_i = -\frac{\Delta G}{RT \ln 10} \approx -\frac{\Delta G}{1.3643}
+$$
+
+Under Cheng–Prusoff competitive kinetics ($[S] \ll K_m$), $\mathrm{IC}_{50} \approx K_i$, allowing direct alignment on the $\mathrm{pIC}_{50}$ axis.
+
+### 6.2 Applicability-Domain-Weighted Multi-Modal Consensus
+Rather than assigning fixed heuristic weights, MolBench adapts the relative weight of `QSAR ML` to its Tanimoto Applicability Domain ($T_{\max}$):
+- **High Confidence ($T_{\max} \ge 0.55$):** QSAR receives high prior weight (`0.70`) relative to docking (`0.35`).
+- **Moderate Confidence ($0.30 \le T_{\max} < 0.55$):** Balanced fusion (`0.55` vs. `0.35`).
+- **Extrapolation Warning ($T_{\max} < 0.30$):** Structural methods (`AutoDock` `0.50`, `Boltz-2` `0.65`) receive higher weight than extrapolating QSAR (`0.35`).
+
+Weights are normalized to sum to $1.0$, and a **95% Prediction Interval** ($\hat{y} \pm 1.96\,\sigma_{\mathrm{cal}}$) combines internal Random Forest tree spread, cross-family ensemble SD, inter-modality disagreement, and a domain-scaled Murcko scaffold RMSE calibration floor.
+
+### 6.3 Simulated Hill–Langmuir Dose–Response Curves
+For each recovered compound, MolBench simulates the expected enzyme inhibition curve across concentrations $C \in [10^{-1}, 10^{7}]\;\mathrm{nM}$ (Hill slope $n_H = 1.0$) together with shaded 95% confidence envelopes:
+
+$$
+\%\,\mathrm{Inhibition}(C) = \frac{100}{1 + \left(\dfrac{\mathrm{IC}_{50}}{C}\right)^{n_H}}
+$$
+
+When a reference Gold Standard inhibitor is designated (e.g., Orlistat), the **Relative Potency Ratio** $\mathrm{IC}_{50,\text{candidate}} / \mathrm{IC}_{50,\text{reference}}$ is computed across the panel.
+
+---
+
+## 7. Continuous-Learning & Champion/Challenger Promotion
 
 Every target maintains an `auto_retrain_threshold` $K$ (default $K = 5$). Whenever new training-eligible, non-benchmark wet-lab records added since the latest `ModelRun` reach $\ge K$, the server dispatches a background retraining job.
 

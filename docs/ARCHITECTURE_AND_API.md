@@ -105,10 +105,12 @@ Interactive OpenAPI/Swagger documentation is available at `/docs`.
 | `POST` | `/api/targets/{target_id}/measurements/import-csv` | Batch CSV ingestion (5 MB cap) with automatic retrain threshold check |
 | `GET` | `/api/targets/{target_id}/measurements/export-csv` | Formula-injection-safe CSV export |
 
-### Real-Time QSAR Inference
+### Real-Time QSAR Inference & In-Silico IC50 Recovery
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/targets/{target_id}/predict` | Real-time `pIC50`, `IC50`, uncertainty SD, Tanimoto AD, Lipinski/QED & 2D SVG |
+| `POST` | `/api/targets/{target_id}/estimate-ic50` | Recover missing `IC50`, 95% CI, AD-weighted multi-modal consensus (`QSAR` + `AutoDock` + `Boltz-2`) & Hill curve |
+| `POST` | `/api/targets/{target_id}/estimate-ic50/panel` | Multi-compound recovery panel with overlaid Hill curves and relative potency vs. Gold Standard reference |
+| `POST` | `/api/targets/{target_id}/predict` | Single-compound QSAR `pIC50`, `IC50`, uncertainty SD, Tanimoto AD, Lipinski/QED & 2D SVG |
 | `POST` | `/api/targets/{target_id}/predict/batch` | Screen up to 100 candidate SMILES in a single call |
 
 ### Training, Tuning & Model Registry

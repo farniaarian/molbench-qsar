@@ -6,11 +6,11 @@ Welcome to the methodological and architectural documentation for **MolBench** (
 
 ## Core Scientific Capabilities
 
-1. **Multi-Target Bioactivity Integration:** Live target search and sequence retrieval via **UniProtKB** and **ChEMBL**, coupled with exact-relation $\mathrm{IC}_{50}$ ingestion from **ChEMBL**, **BindingDB**, **PubChem BioAssay**, and researcher wet-lab assays.
-2. **Leak-Free Structural Generalization:** Simultaneous evaluation of **Random Forest**, **XGBoost**, and **LightGBM** under **Bemis–Murcko Scaffold Split** and **Random Split**, with an explicit benchmark holdout guard to prevent test-set leakage.
-3. **Calibrated Real-Time Decision Support:** Low-latency $\mathrm{pIC}_{50}$ / $\mathrm{IC}_{50}$ prediction paired with **Tanimoto Applicability Domain** ($T_{\max}$), **cross-family ensemble disagreement** ($\sigma_{\mathrm{ens}}$), **Lipinski Rule of 5 / QED**, and RDKit 2D structure depictions.
-4. **Closed-Loop Champion/Challenger Retraining:** Automated background retraining and versioned model promotion triggered when new curated wet-lab assays accumulate beyond a configurable threshold.
-5. **Four-Way Experimental & Co-Folding Benchmark:** Standardized molar potency and free-energy comparison across **Wet-Lab $\mathrm{IC}_{50}$**, **QSAR ML**, **Boltz-2** (via an automated Google Colab T4 GPU workflow), and **AutoDock Vina**.
+1. **In-Silico $\mathrm{IC}_{50}$ Recovery (No Wet-Lab $\mathrm{IC}_{50}$ Required):** Recovers missing $\mathrm{IC}_{50}$ potency estimates with calibrated **95% prediction intervals**, **simulated Hill–Langmuir dose–response curves**, and **relative potency ratios vs. a Gold Standard** when wet-lab enzyme assays fail (e.g., degraded enzyme batches) by fusing `QSAR ML` with thermodynamic `AutoDock` ($\mathrm{p}K_i = -\Delta G / 1.3643$) and `Boltz-2` predictions.
+2. **Multi-Target Bioactivity Integration:** Live target search and sequence retrieval via **UniProtKB** and **ChEMBL**, coupled with exact-relation $\mathrm{IC}_{50}$ ingestion from **ChEMBL**, **BindingDB**, **PubChem BioAssay**, and researcher wet-lab assays.
+3. **Leak-Free Structural Generalization:** Simultaneous evaluation of **Random Forest**, **XGBoost**, and **LightGBM** under **Bemis–Murcko Scaffold Split** and **Random Split**, with an explicit benchmark holdout guard to prevent test-set leakage.
+4. **Calibrated Real-Time Decision Support:** Low-latency $\mathrm{pIC}_{50}$ / $\mathrm{IC}_{50}$ prediction paired with **Tanimoto Applicability Domain** ($T_{\max}$), **cross-family ensemble disagreement** ($\sigma_{\mathrm{ens}}$), **Lipinski Rule of 5 / QED**, and RDKit 2D structure depictions.
+5. **Closed-Loop Champion/Challenger Retraining & Boltz-2 Benchmark:** Automated background retraining from new experimental assays and standardized molar comparison across **Wet-Lab**, **QSAR ML**, **Boltz-2** (Google Colab T4 GPU bridge), and **AutoDock Vina**.
 
 ---
 

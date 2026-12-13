@@ -9,12 +9,17 @@ from app.database import get_db
 from app.models import ModelRun, Target
 from app.schemas import (
     BatchPredictRequest,
+    IC50EstimateOut,
+    IC50EstimateRequest,
+    IC50PanelEstimateRequest,
+    IC50PanelEstimateResponse,
     PredictionOut,
     PredictRequest,
     PubChemLookupResponse,
 )
 from app.services.chemistry import InvalidSmilesError
 from app.services.external_apis import ExternalApiError, lookup_pubchem_compound
+from app.services.ic50_estimator import estimate_ic50_panel, estimate_single_ic50
 from app.services.ml_pipeline import predict_molecule_realtime
 
 router = APIRouter(prefix="/api", tags=["Real-Time Prediction"])
@@ -83,6 +88,53 @@ def predict_batch(
                 detail=f"Invalid SMILES for '{item.compound_name or item.smiles[:30]}': {exc}",
             ) from exc
     return outputs
+
+
+@router.post("/targets/{target_id}/estimate-ic50", response_model=IC50EstimateOut)
+def estimate_ic50_single(
+    target_id: int,
+    payload: IC50EstimateRequest,
+    db: Session = Depends(get_db),
+) -> IC50EstimateOut:
+    """Recover IC50, 95% CI, and Hill dose-response curve without wet-lab IC50 input."""
+    active_run = _get_active_model(db, target_id)
+    try:
+        res = estimate_single_ic50(
+            active_run,
+            smiles=payload.smiles,
+            compound_name=payload.compound_name,
+            autodock_affinity_kcal=payload.autodock_affinity_kcal,
+            boltz_affinity_pred_value=payload.boltz_affinity_pred_value,
+            boltz_probability=payload.boltz_probability,
+            is_reference=payload.is_reference,
+            hill_slope=payload.hill_slope,
+            include_svg=True,
+        )
+    except InvalidSmilesError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return IC50EstimateOut(**res)
+
+
+@router.post("/targets/{target_id}/estimate-ic50/panel", response_model=IC50PanelEstimateResponse)
+def estimate_ic50_panel_route(
+    target_id: int,
+    payload: IC50PanelEstimateRequest,
+    db: Session = Depends(get_db),
+) -> IC50PanelEstimateResponse:
+    """Recover IC50 for a comparison panel (e.g., Gold Standard vs. candidate compounds) with overlaid curves."""
+    active_run = _get_active_model(db, target_id)
+    try:
+        res = estimate_ic50_panel(
+            active_run,
+            [c.model_dump() for c in payload.compounds],
+        )
+    except InvalidSmilesError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return IC50PanelEstimateResponse(**res)
 
 
 @router.get("/chemistry/pubchem-lookup", response_model=PubChemLookupResponse)

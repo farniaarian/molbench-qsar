@@ -205,6 +205,77 @@ class PubChemLookupResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# In-Silico IC50 Recovery (No Wet-Lab IC50 Required)
+# ---------------------------------------------------------------------------
+class IC50EstimateRequest(BaseModel):
+    smiles: str = Field(..., min_length=1, max_length=1000)
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+    autodock_affinity_kcal: Optional[float] = Field(default=None, ge=-30.0, le=5.0)
+    boltz_affinity_pred_value: Optional[float] = Field(default=None, ge=-10.0, le=10.0)
+    boltz_probability: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    is_reference: bool = False
+    hill_slope: float = Field(default=1.0, ge=0.25, le=4.0)
+
+
+class IC50PanelEstimateRequest(BaseModel):
+    compounds: list[IC50EstimateRequest] = Field(..., min_length=1, max_length=20)
+
+
+class ModalityEstimateOut(BaseModel):
+    method: str
+    pic50: float
+    ic50_nm: float
+    ic50_um: float
+    weight: float
+    note: str
+
+
+class DoseResponsePointOut(BaseModel):
+    log10_conc_nm: float
+    conc_nm: float
+    inhibition_pct: float
+    ci_low_pct: float
+    ci_high_pct: float
+
+
+class IC50EstimateOut(BaseModel):
+    compound_name: Optional[str]
+    input_smiles: str
+    canonical_smiles: str
+    is_reference: bool
+    model_version: str
+    model_algorithm: str
+
+    consensus_pic50: float
+    consensus_ic50_nm: float
+    consensus_ic50_um: float
+    pic50_ci_low: float
+    pic50_ci_high: float
+    ic50_nm_ci_low: float
+    ic50_nm_ci_high: float
+    uncertainty_std: float
+    potency_tier: Literal["High", "Moderate", "Low"]
+    relative_potency_vs_reference: Optional[float] = None
+
+    max_tanimoto_similarity: float
+    nearest_training_smiles: Optional[str]
+    in_applicability_domain: bool
+    domain_status: Literal["High Confidence", "Moderate Confidence", "Extrapolation Warning"]
+
+    modalities: list[ModalityEstimateOut]
+    descriptors: DescriptorsOut
+    structure_svg: str
+    dose_response_curve: list[DoseResponsePointOut]
+
+
+class IC50PanelEstimateResponse(BaseModel):
+    model_version: str
+    model_algorithm: str
+    reference_compound: Optional[str] = None
+    results: list[IC50EstimateOut]
+
+
+# ---------------------------------------------------------------------------
 # Training & Model Runs
 # ---------------------------------------------------------------------------
 class TrainRequest(BaseModel):
