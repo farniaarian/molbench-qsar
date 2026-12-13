@@ -103,7 +103,16 @@ def test_full_platform_workflow(client):
         )
         assert run.is_active is True
         assert run.n_total_molecules == len(SYNTHETIC_MOLECULES)
-        assert set(run.leaderboard.keys()) == {"RandomForest", "XGBoost", "LightGBM"}
+        assert set(run.leaderboard.keys()) == {
+            "RandomForest",
+            "ExtraTrees",
+            "XGBoost",
+            "LightGBM",
+            "TanimotoSVR",
+            "TanimotoGPR",
+            "StackingEnsemble",
+        }
+        assert "conformal_calibration" in run.best_params
     finally:
         db.close()
 

@@ -19,7 +19,11 @@ from app.schemas import (
 )
 from app.services.chemistry import InvalidSmilesError
 from app.services.external_apis import ExternalApiError, lookup_pubchem_compound
-from app.services.ic50_estimator import estimate_ic50_panel, estimate_single_ic50
+from app.services.ic50_estimator import (
+    estimate_ic50_panel,
+    estimate_single_ic50,
+    fit_docking_pocket_calibration,
+)
 from app.services.ml_pipeline import predict_molecule_realtime
 
 router = APIRouter(prefix="/api", tags=["Real-Time Prediction"])
@@ -99,6 +103,7 @@ def estimate_ic50_single(
     """Recover IC50, 95% CI, and Hill dose-response curve without wet-lab IC50 input."""
     active_run = _get_active_model(db, target_id)
     try:
+        dock_cal = fit_docking_pocket_calibration(db, target_id)
         res = estimate_single_ic50(
             active_run,
             smiles=payload.smiles,
@@ -109,6 +114,7 @@ def estimate_ic50_single(
             is_reference=payload.is_reference,
             hill_slope=payload.hill_slope,
             include_svg=True,
+            dock_calibration=dock_cal,
         )
     except InvalidSmilesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -129,6 +135,7 @@ def estimate_ic50_panel_route(
         res = estimate_ic50_panel(
             active_run,
             [c.model_dump() for c in payload.compounds],
+            db=db,
         )
     except InvalidSmilesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

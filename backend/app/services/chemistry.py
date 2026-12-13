@@ -1,4 +1,4 @@
-"""Cheminformatics utilities built on RDKit (canonicalization, descriptors, fingerprints, AD, SVG)."""
+"""Cheminformatics utilities built on RDKit (canonicalization, ECFP4, MACCS, descriptors, AD, SVG)."""
 
 from __future__ import annotations
 
@@ -8,18 +8,22 @@ from typing import Optional
 
 import numpy as np
 from rdkit import Chem, DataStructs, RDLogger
-from rdkit.Chem import Descriptors, QED, rdFingerprintGenerator
+from rdkit.Chem import Descriptors, MACCSkeys, QED, rdFingerprintGenerator
 from rdkit.Chem.Draw import rdMolDraw2D
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
-# Suppress noisy RDKit C++ stderr logs during bulk parsing
 RDLogger.DisableLog("rdApp.*")
 
 MORGAN_RADIUS = 2
 MORGAN_NBITS = 2048
+MACCS_NBITS = 167
+BINARY_FP_NBITS = MORGAN_NBITS + MACCS_NBITS  # 2215 binary pharmacophore/topological bits
 _MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=MORGAN_RADIUS, fpSize=MORGAN_NBITS)
 
-DESCRIPTOR_NAMES = [
+FEATURE_SCHEMA_V1 = "v1_ecfp4_7desc"
+FEATURE_SCHEMA_V2 = "v2_ecfp4_maccs_12desc"
+
+DESCRIPTOR_NAMES_V1 = [
     "mol_wt",
     "logp",
     "hbd",
@@ -27,6 +31,21 @@ DESCRIPTOR_NAMES = [
     "tpsa",
     "rotatable_bonds",
     "qed",
+]
+
+DESCRIPTOR_NAMES_V2 = [
+    "mol_wt",
+    "logp",
+    "hbd",
+    "hba",
+    "tpsa",
+    "rotatable_bonds",
+    "qed",
+    "fraction_csp3",
+    "num_aromatic_rings",
+    "num_aliphatic_rings",
+    "heavy_atom_count",
+    "mol_mr",
 ]
 
 
@@ -45,8 +64,26 @@ class MoleculeDescriptors:
     qed: float
     lipinski_violations: int
     lipinski_pass: bool
+    fraction_csp3: float = 0.0
+    num_aromatic_rings: int = 0
+    num_aliphatic_rings: int = 0
+    heavy_atom_count: int = 0
+    mol_mr: float = 0.0
 
-    def to_feature_array(self) -> np.ndarray:
+    def to_feature_array(self, schema: str = FEATURE_SCHEMA_V2) -> np.ndarray:
+        if schema == FEATURE_SCHEMA_V1:
+            return np.array(
+                [
+                    self.mol_wt,
+                    self.logp,
+                    float(self.hbd),
+                    float(self.hba),
+                    self.tpsa,
+                    float(self.rotatable_bonds),
+                    self.qed,
+                ],
+                dtype=np.float32,
+            )
         return np.array(
             [
                 self.mol_wt,
@@ -56,6 +93,11 @@ class MoleculeDescriptors:
                 self.tpsa,
                 float(self.rotatable_bonds),
                 self.qed,
+                self.fraction_csp3,
+                float(self.num_aromatic_rings),
+                float(self.num_aliphatic_rings),
+                float(self.heavy_atom_count),
+                self.mol_mr,
             ],
             dtype=np.float32,
         )
@@ -117,7 +159,7 @@ def classify_potency(pic50: float) -> str:
 
 
 def compute_descriptors(mol: Chem.Mol) -> MoleculeDescriptors:
-    """Compute physicochemical descriptors, QED, and Lipinski Rule of 5."""
+    """Compute physicochemical descriptors, QED, 3D saturation, molar refractivity, and Lipinski Ro5."""
     mol_wt = float(Descriptors.MolWt(mol))
     logp = float(Descriptors.MolLogP(mol))
     hbd = int(Descriptors.NumHDonors(mol))
@@ -125,6 +167,11 @@ def compute_descriptors(mol: Chem.Mol) -> MoleculeDescriptors:
     tpsa = float(Descriptors.TPSA(mol))
     rot_bonds = int(Descriptors.NumRotatableBonds(mol))
     qed_score = float(QED.qed(mol))
+    frac_csp3 = float(Descriptors.FractionCSP3(mol))
+    arom_rings = int(Descriptors.NumAromaticRings(mol))
+    aliph_rings = int(Descriptors.NumAliphaticRings(mol))
+    heavy_atoms = int(Descriptors.HeavyAtomCount(mol))
+    mol_mr = float(Descriptors.MolMR(mol))
 
     violations = int(mol_wt > 500.0) + int(logp > 5.0) + int(hbd > 5) + int(hba > 10)
     return MoleculeDescriptors(
@@ -137,6 +184,11 @@ def compute_descriptors(mol: Chem.Mol) -> MoleculeDescriptors:
         qed=qed_score,
         lipinski_violations=violations,
         lipinski_pass=violations <= 1,
+        fraction_csp3=frac_csp3,
+        num_aromatic_rings=arom_rings,
+        num_aliphatic_rings=aliph_rings,
+        heavy_atom_count=heavy_atoms,
+        mol_mr=mol_mr,
     )
 
 
@@ -145,23 +197,51 @@ def morgan_bitvect(mol: Chem.Mol) -> DataStructs.ExplicitBitVect:
     return _MORGAN_GEN.GetFingerprint(mol)
 
 
-def featurize_smiles(smiles: str) -> tuple[np.ndarray, DataStructs.ExplicitBitVect, MoleculeDescriptors]:
-    """Compute combined [Morgan 2048 bits + 7 descriptors] feature vector."""
+def maccs_bitarray(mol: Chem.Mol) -> np.ndarray:
+    """Generate 167-bit MACCS structural keys numpy vector."""
+    fp = MACCSkeys.GenMACCSKeys(mol)
+    arr = np.zeros((MACCS_NBITS,), dtype=np.float32)
+    DataStructs.ConvertToNumpyArray(fp, arr)
+    return arr
+
+
+def featurize_smiles(
+    smiles: str,
+    *,
+    schema: str = FEATURE_SCHEMA_V2,
+) -> tuple[np.ndarray, DataStructs.ExplicitBitVect, MoleculeDescriptors]:
+    """Compute molecular feature vector.
+
+    - v2 (default): [Morgan ECFP4 (2048) + MACCS keys (167) + 12 physicochemical descriptors] = 2227-D
+    - v1 (legacy compatibility): [Morgan ECFP4 (2048) + 7 physicochemical descriptors] = 2055-D
+    """
     mol = parse_mol(smiles)
     fp = morgan_bitvect(mol)
     fp_arr = np.zeros((MORGAN_NBITS,), dtype=np.float32)
     DataStructs.ConvertToNumpyArray(fp, fp_arr)
     desc = compute_descriptors(mol)
-    features = np.concatenate([fp_arr, desc.to_feature_array()], axis=0)
+
+    if schema == FEATURE_SCHEMA_V1:
+        features = np.concatenate([fp_arr, desc.to_feature_array(FEATURE_SCHEMA_V1)], axis=0)
+    else:
+        maccs_arr = maccs_bitarray(mol)
+        features = np.concatenate(
+            [fp_arr, maccs_arr, desc.to_feature_array(FEATURE_SCHEMA_V2)],
+            axis=0,
+        )
     return features, fp, desc
 
 
-def featurize_smiles_batch(smiles_list: list[str]) -> tuple[np.ndarray, list[DataStructs.ExplicitBitVect]]:
+def featurize_smiles_batch(
+    smiles_list: list[str],
+    *,
+    schema: str = FEATURE_SCHEMA_V2,
+) -> tuple[np.ndarray, list[DataStructs.ExplicitBitVect]]:
     """Vectorize a batch of valid canonical SMILES strings."""
     rows: list[np.ndarray] = []
     fps: list[DataStructs.ExplicitBitVect] = []
     for smi in smiles_list:
-        vec, fp, _ = featurize_smiles(smi)
+        vec, fp, _ = featurize_smiles(smi, schema=schema)
         rows.append(vec)
         fps.append(fp)
     return np.vstack(rows).astype(np.float32), fps

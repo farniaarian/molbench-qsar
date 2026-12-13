@@ -46,7 +46,7 @@ def test_pic50_roundtrip():
 
 def test_featurization_and_svg():
     vec, fp, desc = featurize_smiles("CCOC(=O)/C=C/c1ccccc1")
-    assert vec.shape == (2055,)
+    assert vec.shape == (2227,)
     assert fp.GetNumBits() == 2048
     assert desc.lipinski_pass is True
     assert 0.0 <= desc.qed <= 1.0

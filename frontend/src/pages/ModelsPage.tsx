@@ -134,7 +134,7 @@ export function ModelsPage({ target, activeJobs, onJobStarted, onModelsChanged }
             <div>
               <h2 className="text-sm font-semibold text-[#14171A]">Train &amp; Tune QSAR Pipeline</h2>
               <p className="mt-0.5 text-xs text-[#5A636E]">
-                Benchmarks Random Forest, XGBoost, and LightGBM on ECFP4 (2048-bit) + physicochemical descriptors using both Murcko Scaffold Split and Random Split.
+                Tunes 6 diverse families (Random Forest, ExtraTrees, XGBoost, LightGBM, Tanimoto-SVR, Bayesian Tanimoto-GPR) + a learned RidgeCV Stacking Ensemble on 2227-D ECFP4 + MACCS + physicochemical descriptors using Scaffold-Grouped CV, and calibrates Adaptive Conformal 95% intervals.
               </p>
             </div>
             <Cpu className="h-5 w-5 text-[#0D7A5F]" />

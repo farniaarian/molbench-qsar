@@ -254,6 +254,7 @@ class IC50EstimateOut(BaseModel):
     ic50_nm_ci_low: float
     ic50_nm_ci_high: float
     uncertainty_std: float
+    ci_method: str
     potency_tier: Literal["High", "Moderate", "Low"]
     relative_potency_vs_reference: Optional[float] = None
 

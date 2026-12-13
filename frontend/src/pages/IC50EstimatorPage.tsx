@@ -627,8 +627,11 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
                     />
                     <div className="space-y-2 sm:col-span-7">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A636E]">
-                        Modality Breakdown &amp; Fusion Weights
+                        Modality Breakdown &amp; Learned Calibration
                       </span>
+                      <div className="rounded-md border border-[#CBE7DF] bg-[#F5FBF9] px-2 py-1.5 text-[10px] text-[#0B5D48]">
+                        {r.ci_method}
+                      </div>
                       {r.modalities.map((m) => (
                         <div key={m.method} className="rounded-md border border-[#EAECE7] bg-[#FAFAF8] p-2 text-[11px]">
                           <div className="flex items-center justify-between font-medium text-[#14171A]">

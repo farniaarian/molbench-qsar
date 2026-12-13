@@ -1,87 +1,59 @@
-# Case Study: Pancreatic Triacylglycerol Lipase — QSAR Training, Tuning & Model Selection
+# Case Study: Pancreatic Triacylglycerol Lipase — 7-Model Scaffold-CV Benchmark & Conformal $\mathrm{IC}_{50}$ Recovery
 
-## 1. Biological & Pharmacological Background
+## 1. Biological Context & Ortholog Strategy
 
-**Pancreatic triacylglycerol lipase** (EC `3.1.1.3`) hydrolyzes dietary triglycerides in the gastrointestinal tract and represents a validated therapeutic target for anti-obesity drug development. **Orlistat** (tetrahydrolipstatin) is the clinical gold-standard covalent inhibitor used as a reference control in enzyme inhibition assays. In natural-product medicinal chemistry, phenylpropanoids derived from *Cinnamomum* species—specifically **Cinnamaldehyde** and **Ethyl cinnamate**—are frequently investigated as alternative lipase inhibitors through *in-vitro* $\mathrm{IC}_{50}$ measurements and **AutoDock** molecular docking.
+**Pancreatic triacylglycerol lipase** (EC `3.1.1.3`) hydrolyzes dietary triglycerides in the gastrointestinal lumen and is the clinical target of **Orlistat**. Natural cinnamon phenylpropanoids—**Cinnamaldehyde** and **Ethyl cinnamate**—are frequently benchmarked against Orlistat in *in-vitro* inhibition assays.
 
-Because *in-vitro* screening campaigns predominantly employ **Porcine Pancreatic Lipase (PPL, *Sus scrofa*, UniProt `P00591`)** owing to commercial availability and high catalytic-triad homology with **Human Pancreatic Lipase (*Homo sapiens*, UniProt `P16233`)**, we evaluated both orthologous corpora side by side.
-
----
-
-## 2. Training & Evaluation Protocol
-
-All models on [https://medic.cinnamonroll.ir](https://medic.cinnamonroll.ir) were trained under an identical, reproducible cheminformatics protocol:
-
-1. **Target Metadata & Sequence Retrieval:** Protein metadata and FASTA sequences were resolved via UniProtKB and ChEMBL (`P16233` / `CHEMBL1812`, 465 aa; `P00591` / `CHEMBL1687677`, 450 aa).
-2. **Exact-Relation Bioactivity Curation:** Positive $\mathrm{IC}_{50}$ measurements with exact relation (`=`) were aggregated from **ChEMBL**, **BindingDB**, and **PubChem BioAssay** (excluding right/left-censored `>` and `<` records), normalized to nanomolar, and transformed via $\mathrm{pIC}_{50} = 9 - \log_{10}(\mathrm{IC}_{50,\mathrm{nM}})$.
-3. **Chemical Standardization & Deduplication:** Structures were validated and converted to canonical isomeric SMILES using RDKit (`2024.9`). Duplicate canonical structures were collapsed by **median $\mathrm{pIC}_{50}$**.
-4. **Molecular Representation ($d = 2055$):** Concatenation of 2048-bit Morgan circular fingerprints (`ECFP4`, radius 2) with 7 continuous descriptors (`MolWt`, `LogP`, `HBD`, `HBA`, `TPSA`, `RotatableBonds`, `QED`).
-5. **Dual Partitioning & Cross-Validated Hyperparameter Optimization:**
-   - Primary evaluation partitioned unique compounds $80/20$ by **Bemis–Murcko core scaffold** so that no ring–linker framework spanned train and test folds.
-   - Inside the Murcko training partition, **Random Forest**, **XGBoost (`hist`)**, and **LightGBM** each underwent 3-fold `RandomizedSearchCV` (`n_iter=12`, minimizing RMSE).
-   - Each tuned estimator was evaluated on both the held-out **Murcko Scaffold test set** and an independent **$80/20$ Random Split**.
-6. **Champion Selection & Artifact Persistence:** The estimator with the lowest **Murcko Scaffold RMSE** was promoted as the active Champion. All three tuned estimators were refitted on $100\%$ of training molecules to provide both primary inference and cross-family epistemic standard deviation ($\sigma_{\mathrm{ens}}$), alongside training bit-vectors for real-time Tanimoto Applicability Domain ($T_{\max}$) computation.
+Because **Porcine Pancreatic Lipase (`P00591`, $N = 278$)** is the primary commercial *in-vitro* screening ortholog and shares high active-site conservation with **Human Pancreatic Lipase (`P16233`, $N = 109$)**, we trained and compared three curated targets on [https://medic.cinnamonroll.ir](https://medic.cinnamonroll.ir):
+1. **Porcine PPL (`P00591` / `CHEMBL1687677`):** 369 records $\to$ 278 unique molecules (`BindingDB` + `PubChem BioAssay`).
+2. **Human Lipase (`P16233` / `CHEMBL1812`):** 229 records $\to$ 109 unique molecules (`ChEMBL` + `BindingDB` + `PubChem BioAssay`).
+3. **Pan-Mammalian Consensus (`P16233 + P00591`):** 598 combined records $\to$ **356 unique canonical molecules** with Human `P16233` FASTA sequence for `Boltz-2`.
 
 ---
 
-## 3. Empirical Results & Hyperparameter Tables
+## 2. Empirical 7-Model Leaderboards (`ECFP4 + MACCS + 12 Descriptors`, Scaffold-Grouped CV)
 
-### 3.1 Porcine Pancreatic Lipase (`P00591` / `CHEMBL1687677`, Run `v1-20261209153102`)
-- **Corpus:** 369 exact $\mathrm{IC}_{50}$ measurements (`BindingDB`: 163; `PubChem BioAssay`: 206) $\to$ **278 unique canonical molecules**.
+### 2.1 Porcine Pancreatic Lipase (`P00591`, $N = 278$, `v2-20261213033434`)
+- **Conformal Calibration:** `q95 = 3.8656`, empirical OOF 95% coverage = **`96.04%`**, Scaffold-OOF $R^2 = 0.4749$, MAE $= 0.3175$.
+- **Improvement over `v1` (ECFP4-only 3-model baseline):** Murcko Scaffold $R^2$ jumped from `0.1922` $\to$ **`0.4005`** ($+108\%$), and Scaffold RMSE dropped from `0.6480` $\to$ **`0.5582`** ($-13.9\%$).
 
-| Algorithm | Murcko $R^2$ | Murcko RMSE | Murcko MAE | Random $R^2$ | Random RMSE | Random MAE | Selected Tuned Hyperparameters |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| **`RandomForest` (Champion)** | **0.1922** | **0.6480** | **0.5099** | 0.8776 | 0.3406 | 0.2237 | `n_estimators=400`, `max_depth=12`, `max_features=0.5`, `min_samples_split=2`, `min_samples_leaf=1` |
-| `XGBoost` | 0.1309 | 0.6722 | 0.5306 | **0.8910** | **0.3214** | **0.1647** | `n_estimators=400`, `max_depth=6`, `learning_rate=0.06`, `subsample=0.85`, `colsample_bytree=0.4`, `reg_lambda=10.0` |
-| `LightGBM` | 0.1168 | 0.6776 | 0.5426 | 0.8685 | 0.3531 | 0.2087 | `n_estimators=150`, `num_leaves=15`, `learning_rate=0.06`, `subsample=0.75`, `colsample_bytree=0.4`, `min_child_samples=5` |
-
-### 3.2 Human Pancreatic Lipase (`P16233` / `CHEMBL1812`) — Corpus Expansion (`v1` $\to$ `v2`)
-
-#### Run `v1-20261209151350` (ChEMBL Baseline: 73 records $\to$ 68 unique molecules)
 | Algorithm | Murcko $R^2$ | Murcko RMSE | Murcko MAE | Random $R^2$ | Random RMSE | Random MAE |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`RandomForest` (Initial Champion)** | **-0.0631** | **0.7664** | **0.5179** | 0.3398 | 0.6847 | 0.4517 |
-| `XGBoost` | -0.0888 | 0.7756 | 0.5344 | 0.3950 | 0.6554 | 0.4322 |
-| `LightGBM` | -0.1885 | 0.8103 | 0.6061 | **0.4336** | **0.6342** | **0.4184** |
+| **`ExtraTrees` (Champion)** | **0.4005** | **0.5582** | **0.4090** | **0.9275** | **0.2621** | **0.1210** |
+| `TanimotoSVR` | 0.3747 | 0.5701 | 0.4247 | 0.8885 | 0.3251 | 0.1831 |
+| `TanimotoGPR` | 0.3660 | 0.5741 | 0.4311 | 0.8908 | 0.3218 | 0.1979 |
+| `RandomForest` | 0.2383 | 0.6293 | 0.4748 | 0.8772 | 0.3413 | 0.2166 |
+| `XGBoost` | 0.2135 | 0.6394 | 0.4706 | 0.8986 | 0.3100 | 0.1516 |
+| `StackingEnsemble` | 0.1156 | 0.6781 | 0.4943 | 0.8950 | 0.3156 | 0.2031 |
+| `LightGBM` | 0.0876 | 0.6887 | 0.5174 | 0.8941 | 0.3169 | 0.1732 |
 
-#### Run `v2-20261209153043` (Expanded ChEMBL + BindingDB + PubChem Corpus: 229 records $\to$ 109 unique molecules)
-- **Champion/Challenger Decision:** Automatically promoted (`Murcko scaffold RMSE improved from 0.7664 to 0.7162`).
+### 2.2 Pan-Mammalian Consensus (`P16233 + P00591`, $N = 356$, `v1-20261213032929`)
+- **Conformal Calibration:** `q95 = 4.3946`, empirical OOF 95% coverage = **`95.79%`**, Scaffold-OOF $R^2 = 0.4542$, MAE $= 0.3477$.
 
-| Algorithm | Murcko $R^2$ | Murcko RMSE | Murcko MAE | Random $R^2$ | Random RMSE | Random MAE | Selected Tuned Hyperparameters |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| **`RandomForest` (Promoted Champion)** | **-0.8604** | **0.7162** | **0.5434** | 0.6039 | 0.3735 | 0.2618 | `n_estimators=400`, `max_depth=12`, `max_features=0.5`, `min_samples_split=2`, `min_samples_leaf=1` |
-| `LightGBM` | -0.9444 | 0.7322 | 0.5853 | **0.7569** | **0.2926** | **0.1696** | `n_estimators=400`, `num_leaves=63`, `learning_rate=0.06`, `subsample=0.9`, `colsample_bytree=0.4`, `min_child_samples=10` |
-| `XGBoost` | -1.0955 | 0.7601 | 0.5581 | 0.6738 | 0.3389 | 0.1825 | `n_estimators=250`, `max_depth=8`, `learning_rate=0.06`, `subsample=0.85`, `colsample_bytree=0.4`, `reg_lambda=3.0` |
+| Algorithm | Murcko $R^2$ | Murcko RMSE | Murcko MAE | Random $R^2$ | Random RMSE | Random MAE |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`ExtraTrees` (Champion)** | **0.3560** | **0.5965** | **0.4374** | 0.8651 | 0.3052 | **0.1738** |
+| `XGBoost` | 0.2872 | 0.6276 | 0.4763 | 0.8631 | 0.3076 | 0.1768 |
+| `RandomForest` | 0.2762 | 0.6324 | 0.4851 | 0.8243 | 0.3483 | 0.2398 |
+| `LightGBM` | 0.2683 | 0.6358 | 0.4867 | **0.8668** | **0.3033** | 0.1799 |
+| `TanimotoGPR` | 0.2655 | 0.6371 | 0.4754 | 0.8287 | 0.3440 | 0.2213 |
+| `TanimotoSVR` | 0.2645 | 0.6375 | 0.4738 | 0.8110 | 0.3613 | 0.2244 |
+| `StackingEnsemble` | 0.2102 | 0.6606 | 0.4937 | 0.7999 | 0.3718 | 0.2756 |
+
+### 2.3 Human-Only Lipase (`P16233`, $N = 109$, `v3-20261213033144`)
+- **Improvement over `v2` (3-model baseline):** Murcko Scaffold RMSE dropped **27.7%** from `0.7162` $\to$ **`0.5182`** and Murcko $R^2$ improved from `-0.8604` $\to$ **`+0.0263`** (`StackingEnsemble` beating every individual base model, followed closely by `TanimotoSVR` at `0.5481`).
+- **Methodological Note:** Because $N = 109$ spans sparse chemical space (`OOF R² = -0.024`), heavy Ridge shrinkage in `StackingEnsemble` pulls extreme potency predictions toward the corpus mean. Consequently, the **356-molecule Pan-Mammalian Consensus (`ExtraTrees`, `OOF R² = 0.454`)** is recommended for prospective human lipase $\mathrm{IC}_{50}$ recovery.
 
 ---
 
-## 4. Analysis of Model Selection: The Random-vs-Scaffold Reversal
+## 3. Prospective In-Silico $\mathrm{IC}_{50}$ Recovery (No Wet-Lab $\mathrm{IC}_{50}$ Input)
 
-Across all three independent runs (`P16233 v1`, `P16233 v2`, and `P00591 v1`), a reproducible selection reversal emerges:
+### Pan-Mammalian Consensus (`N = 356`, `ExtraTrees` + Adaptive Conformal 95% CI)
 
-1. **Random Split:** Gradient-boosted ensembles (`XGBoost` reaching $R^2 = 0.891$ on PPL; `LightGBM` reaching $R^2 = 0.757$ on Human) consistently outperform `RandomForest`.
-2. **Bemis–Murcko Scaffold Split:** **`RandomForest` consistently achieves the lowest RMSE and MAE** (`0.6480` vs. `0.6722/0.6776` on PPL; `0.7162` vs. `0.7322/0.7601` on Human `v2`; `0.7664` vs. `0.7756/0.8103` on Human `v1`).
+| Compound | Recovered $\mathrm{pIC}_{50}$ | Recovered $\mathrm{IC}_{50}$ | Adaptive Conformal 95% CI | $\sigma_{\mathrm{GPR}}$ | Relative Potency | $T_{\max}$ | Domain Status |
+| :--- | ---: | ---: | :--- | ---: | ---: | ---: | :--- |
+| **Orlistat** | `7.343` | `45.3 nM` | `9.2 – 222.9 nM` | `0.157` | `1.0×` | `1.00` | High Confidence |
+| **Ethyl cinnamate** | `3.856` | `139.3 µM` | `1.16 µM – 16.7 mM` | `0.473` | `3073×` | `0.48` | Moderate Confidence |
+| **Cinnamaldehyde** | `3.631` | `233.8 µM` | `1.41 µM – 38.8 mM` | `0.505` | `5157×` | `0.43` | Moderate Confidence |
 
-**Statistical Interpretation:** In the sparse high-dimensional regime ($p = 2055 \gg N \in [68, 278]$), sequential residual boosting constructs deep additive interactions across specific substructure bits that accurately interpolate within congeneric training series (yielding low Random Split MAE of `0.165–0.170`) but increase variance when confronted with unseen Murcko core scaffolds. Bootstrap aggregation with feature subsampling (`RandomForest`, `max_depth=12`, `max_features=0.5`) regularizes variance under structural shift. Consequently, selecting the Champion via **Murcko Scaffold RMSE** rather than Random Split $R^2$ directly improves prospective reliability on novel candidate scaffolds.
-
----
-
-## 5. Prospective Inference on Reference Lipase Inhibitors
-
-### Porcine Pancreatic Lipase (`P00591`, $N = 278$)
-
-| Compound | Canonical SMILES | Predicted $\mathrm{pIC}_{50}$ | Predicted $\mathrm{IC}_{50}$ | Potency Tier | $T_{\max}$ | Domain Status |
-| :--- | :--- | ---: | ---: | :--- | ---: | :--- |
-| **Orlistat** | `CCCCCCCCCCC[C@@H](C[C@@H]1OC(=O)[C@H]1CCCCCC)OC(=O)[C@H](CC(C)C)NC=O` | `7.300` | `50.1 nM` | High | `1.00` | High Confidence |
-| **Ethyl cinnamate** | `CCOC(=O)/C=C/c1ccccc1` | `4.006` | `98.5 µM` | Low | `0.48` | Moderate Confidence |
-| **Cinnamaldehyde** | `O=C/C=C/c1ccccc1` | `3.855` | `139.6 µM` | Low | `0.43` | Moderate Confidence |
-
-### Human Pancreatic Lipase (`P16233`, $N = 109$)
-
-| Compound | Predicted $\mathrm{pIC}_{50}$ | Predicted $\mathrm{IC}_{50}$ | Potency Tier | $T_{\max}$ | Domain Status |
-| :--- | ---: | ---: | :--- | ---: | :--- |
-| **Orlistat** | `7.030` | `93.3 nM` | High | `1.00` | High Confidence |
-| **Ethyl cinnamate** | `4.713` | `19.4 µM` | Low | `0.22` | Extrapolation Warning |
-| **Cinnamaldehyde** | `4.654` | `22.2 µM` | Low | `0.24` | Extrapolation Warning |
-
-The **Applicability Domain** metric operates as a principled safeguard: while the 278-molecule porcine PPL corpus covers natural phenylpropanoid analogs with moderate similarity ($T_{\max} \in [0.43, 0.48]$), the smaller 109-molecule human corpus flags both cinnamon derivatives with `Extrapolation Warning` ($T_{\max} \le 0.24$), signaling that orthogonal 3D evaluation (**Boltz-2** co-folding and **AutoDock Vina**) and wet-lab validation are required.
+Notice how Bayesian `TanimotoGPR` $\sigma(x)$ adapts automatically to chemical distance: $\sigma_{\mathrm{GPR}} = 0.157$ for Orlistat (tight 95% CI) versus $\sigma_{\mathrm{GPR}} \in [0.473, 0.505]$ for distant cinnamon scaffolds (appropriately wider interval, signaling the value of adding `AutoDock Vina` $\Delta G$ or `Boltz-2` co-folding in Tab 1).

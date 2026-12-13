@@ -99,5 +99,6 @@ def test_panel_ic50_recovery_endpoint(client):
     for r in data["results"]:
         assert r["pic50_ci_low"] < r["consensus_pic50"] < r["pic50_ci_high"]
         assert r["ic50_nm_ci_low"] < r["consensus_ic50_nm"] < r["ic50_nm_ci_high"]
+        assert "Adaptive Conformal 95% CI" in r["ci_method"]
         assert len(r["dose_response_curve"]) == 41
         assert "<svg" in r["structure_svg"]

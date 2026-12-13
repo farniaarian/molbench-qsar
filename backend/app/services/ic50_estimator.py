@@ -1,7 +1,11 @@
-"""In-silico IC50 recovery service (QSAR + 95% CI + AutoDock Gibbs + Boltz-2 fusion + Hill curves).
+"""In-silico IC50 recovery service with learned Adaptive Conformal 95% CI, docking calibration & Hill curves.
 
-Designed for experimental scenarios where wet-lab IC50 could not be measured (e.g., degraded or
-inactive enzyme batch, inconclusive spectrophotometric readout, or pre-assay screening).
+Combines:
+1. Trained & scaffold-CV-tuned QSAR Champion model (TanimotoSVR / TanimotoGPR / Stacking / Trees)
+2. Locally Adaptive Split-Conformal 95% prediction intervals scaled by Bayesian TanimotoGPR sigma(x)
+3. Empirical Ridge pocket calibration for AutoDock Vina (when >=8 docked IC50 pairs exist) with
+   Gibbs 298.15 K thermodynamic fallback
+4. Boltz-2 co-folding affinity harmonization & Hill-Langmuir dose-response curve simulation
 """
 
 from __future__ import annotations
@@ -10,10 +14,13 @@ import math
 from typing import Any, Optional
 
 import numpy as np
+from sklearn.linear_model import Ridge
+from sqlalchemy.orm import Session
 
-from app.models import ModelRun
+from app.models import Measurement, ModelRun
 from app.services.boltz import convert_boltz_affinity
 from app.services.chemistry import (
+    FEATURE_SCHEMA_V1,
     canonicalize_smiles,
     classify_potency,
     compute_applicability_domain,
@@ -23,22 +30,54 @@ from app.services.chemistry import (
 )
 from app.services.ml_pipeline import load_model_bundle
 
-# Gas constant in kcal / (mol * K) and standard assay temperature (298.15 K = 25 C)
 GAS_CONSTANT_KCAL = 0.00198720425864083
 STANDARD_TEMP_K = 298.15
 RT_LN10_KCAL = GAS_CONSTANT_KCAL * STANDARD_TEMP_K * math.log(10.0)  # ~1.36426 kcal/mol
+MIN_DOCKING_CALIBRATION_PAIRS = 8
 
 
 def autodock_kcal_to_pic50(delta_g_kcal: float, *, temp_k: float = STANDARD_TEMP_K) -> float:
-    """Convert AutoDock / Vina binding free energy (kcal/mol) to thermodynamic pKi / pIC50.
-
-    Uses Gibbs relation: deltaG = R * T * ln(Ki) => pKi = -deltaG / (R * T * ln(10)).
-    Under Cheng-Prusoff conditions ([S] << Km), IC50 ~= Ki.
-    """
+    """Convert AutoDock / Vina binding free energy (kcal/mol) to thermodynamic pKi / pIC50."""
     if not math.isfinite(delta_g_kcal):
         raise ValueError("AutoDock binding energy must be finite.")
     rt_ln10 = GAS_CONSTANT_KCAL * temp_k * math.log(10.0)
     return float(-delta_g_kcal / rt_ln10)
+
+
+def fit_docking_pocket_calibration(db: Optional[Session], target_id: int) -> Optional[dict[str, Any]]:
+    """Learn an empirical Ridge calibration pIC50 = a + b * deltaG when >=8 docked IC50 pairs exist."""
+    if db is None:
+        return None
+    pairs = (
+        db.query(Measurement.autodock_affinity_kcal, Measurement.pic50)
+        .filter(
+            Measurement.target_id == target_id,
+            Measurement.autodock_affinity_kcal.is_not(None),
+            Measurement.pic50.is_not(None),
+        )
+        .all()
+    )
+    if len(pairs) < MIN_DOCKING_CALIBRATION_PAIRS:
+        return None
+
+    x = np.array([[float(p[0])] for p in pairs], dtype=np.float64)
+    y = np.array([float(p[1]) for p in pairs], dtype=np.float64)
+    if float(np.std(x)) < 1e-6:
+        return None
+
+    reg = Ridge(alpha=1.0).fit(x, y)
+    slope = float(reg.coef_[0])
+    intercept = float(reg.intercept_)
+    # Sanity check: physical binding means more negative deltaG -> higher pIC50 (negative slope)
+    if slope >= 0:
+        return None
+    r2 = float(reg.score(x, y))
+    return {
+        "n_pairs": len(pairs),
+        "slope": round(slope, 4),
+        "intercept": round(intercept, 4),
+        "r2": round(r2, 4),
+    }
 
 
 def simulate_hill_curve(
@@ -51,16 +90,10 @@ def simulate_hill_curve(
     log10_min_nm: float = -1.0,
     log10_max_nm: float = 7.0,
 ) -> list[dict[str, float]]:
-    """Simulate a 4-parameter Hill-Langmuir inhibition curve (% inhibition vs concentration in nM).
-
-    Higher pIC50 shifts the curve left (more potent, lower IC50).
-    For CI shading at any concentration C:
-      - Upper inhibition bound corresponds to pic50_high (stronger inhibition / lower IC50).
-      - Lower inhibition bound corresponds to pic50_low (weaker inhibition / higher IC50).
-    """
+    """Simulate a 4-parameter Hill-Langmuir inhibition curve (% inhibition vs concentration in nM)."""
     ic50_nm = pic50_to_ic50_nm(pic50)
-    ic50_strong_nm = pic50_to_ic50_nm(pic50_high)  # smaller IC50 -> higher % inhibition
-    ic50_weak_nm = pic50_to_ic50_nm(pic50_low)     # larger IC50 -> lower % inhibition
+    ic50_strong_nm = pic50_to_ic50_nm(pic50_high)
+    ic50_weak_nm = pic50_to_ic50_nm(pic50_low)
 
     grid = np.linspace(log10_min_nm, log10_max_nm, n_points)
     points: list[dict[str, float]] = []
@@ -69,7 +102,6 @@ def simulate_hill_curve(
 
         def _hill(ic50_val: float) -> float:
             ratio = ic50_val / max(conc, 1e-12)
-            # Clamp exponent safely to avoid overflow
             if ratio <= 0:
                 return 100.0
             try:
@@ -90,40 +122,37 @@ def simulate_hill_curve(
     return points
 
 
-def _estimate_qsar_uncertainty(
+def _estimate_qsar_with_conformal_interval(
     bundle: dict[str, Any],
     active_run: ModelRun,
     X_row: np.ndarray,
     max_tanimoto: float,
-) -> tuple[float, float]:
-    """Return (qsar_pic50, calibrated_std) using tree variance, cross-model SD, and scaffold RMSE."""
+) -> tuple[float, float, float, str]:
+    """Return (qsar_pic50, sigma_equiv, ci95_half_width, ci_method_label)."""
     primary_model = bundle["primary_model"]
-    ensemble_models: dict[str, Any] = bundle.get("ensemble_models") or {}
-
     pred_pic50 = float(primary_model.predict(X_row)[0])
 
-    # 1. Cross-family disagreement (RF vs XGBoost vs LightGBM)
-    ens_std = 0.0
-    if len(ensemble_models) >= 2:
-        ens_preds = [float(m.predict(X_row)[0]) for m in ensemble_models.values()]
-        ens_std = float(np.std(ens_preds))
+    # Preferred path: learned Scaffold-OOF Locally Adaptive Conformal Prediction via TanimotoGPR sigma(x)
+    gpr_model = bundle.get("gpr_uncertainty_model")
+    conformal = bundle.get("conformal_calibration")
+    if gpr_model is not None and isinstance(conformal, dict) and "q95" in conformal:
+        _, gpr_std = gpr_model.predict(X_row, return_std=True)
+        local_sigma = max(float(gpr_std[0]), 0.08)
+        q95 = float(conformal["q95"])
+        half_width = q95 * local_sigma
+        cov_pct = round(float(conformal.get("empirical_95_coverage", 0.95)) * 100.0, 1)
+        label = (
+            f"Learned Adaptive Conformal 95% CI (TanimotoGPR σ={local_sigma:.3f} × q95={q95:.2f}, "
+            f"OOF coverage {cov_pct}% on n={conformal.get('oof_n', '?')})"
+        )
+        return pred_pic50, local_sigma, float(half_width), label
 
-    # 2. Internal RandomForest tree spread when available
-    tree_std = 0.0
-    rf_model = ensemble_models.get("RandomForest") or (
-        primary_model if hasattr(primary_model, "estimators_") else None
-    )
-    if rf_model is not None and hasattr(rf_model, "estimators_"):
-        tree_preds = [float(est.predict(X_row)[0]) for est in rf_model.estimators_]
-        tree_std = float(np.std(tree_preds))
-
-    # 3. Domain-aware calibration floor tied to observed Murcko scaffold RMSE
-    # Extrapolated compounds (low Tanimoto) receive wider honest uncertainty bands
-    domain_multiplier = 0.55 if max_tanimoto >= 0.55 else (0.80 if max_tanimoto >= 0.30 else 1.15)
-    rmse_floor = float(active_run.scaffold_rmse) * domain_multiplier
-
-    calibrated_std = max(rmse_floor, ens_std, tree_std * 0.65, 0.18)
-    return pred_pic50, float(calibrated_std)
+    # Backward-compatible fallback for older v1 model bundles
+    ensemble_models: dict[str, Any] = bundle.get("ensemble_models") or {}
+    ens_std = float(np.std([float(m.predict(X_row)[0]) for m in ensemble_models.values()])) if len(ensemble_models) >= 2 else 0.0
+    domain_mult = 0.55 if max_tanimoto >= 0.55 else (0.80 if max_tanimoto >= 0.30 else 1.15)
+    fallback_std = max(float(active_run.scaffold_rmse) * domain_mult, ens_std, 0.18)
+    return pred_pic50, fallback_std, 1.96 * fallback_std, "Legacy Ensemble / Scaffold RMSE Heuristic (retrain for Conformal CI)"
 
 
 def _compute_modality_weights(
@@ -131,9 +160,9 @@ def _compute_modality_weights(
     max_tanimoto: float,
     has_autodock: bool,
     has_boltz: bool,
+    dock_is_calibrated: bool,
 ) -> dict[str, float]:
     """Applicability-domain-aware fusion weights across QSAR ML, AutoDock Vina, and Boltz-2."""
-    # Base QSAR reliability weight adapts to structural proximity to training corpus
     if max_tanimoto >= 0.55:
         w_qsar = 0.70
     elif max_tanimoto >= 0.30:
@@ -143,7 +172,8 @@ def _compute_modality_weights(
 
     raw: dict[str, float] = {"QSAR ML": w_qsar}
     if has_autodock:
-        raw["AutoDock Vina (Thermodynamic)"] = 0.35 if max_tanimoto >= 0.30 else 0.50
+        base_dock = 0.45 if dock_is_calibrated else 0.30
+        raw["AutoDock Vina"] = base_dock if max_tanimoto >= 0.30 else (base_dock + 0.15)
     if has_boltz:
         raw["Boltz-2 Co-Folding"] = 0.65
 
@@ -162,26 +192,32 @@ def estimate_single_ic50(
     is_reference: bool = False,
     hill_slope: float = 1.0,
     include_svg: bool = True,
+    dock_calibration: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Recover IC50 & 95% confidence interval without requiring wet-lab IC50."""
+    """Recover IC50 & learned 95% confidence interval without requiring wet-lab IC50."""
     canon = canonicalize_smiles(smiles)
-    features, fp, desc = featurize_smiles(canon)
+    bundle = load_model_bundle(active_run.artifact_path)
+    schema = bundle.get("feature_schema", FEATURE_SCHEMA_V1)
+
+    features, fp, desc = featurize_smiles(canon, schema=schema)
     X_row = features.reshape(1, -1)
 
-    bundle = load_model_bundle(active_run.artifact_path)
     max_sim, nearest_smi, in_domain, domain_status = compute_applicability_domain(
         fp,
         bundle.get("train_fps", []),
         bundle.get("train_smiles", []),
     )
 
-    qsar_pic50, qsar_std = _estimate_qsar_uncertainty(bundle, active_run, X_row, max_sim)
+    qsar_pic50, qsar_sigma, qsar_half_width, ci_method = _estimate_qsar_with_conformal_interval(
+        bundle, active_run, X_row, max_sim
+    )
     qsar_ic50_nm = pic50_to_ic50_nm(qsar_pic50)
 
     weights = _compute_modality_weights(
         max_tanimoto=max_sim,
         has_autodock=autodock_affinity_kcal is not None,
         has_boltz=boltz_affinity_pred_value is not None,
+        dock_is_calibrated=dock_calibration is not None,
     )
 
     modalities: list[dict[str, Any]] = [
@@ -198,25 +234,34 @@ def estimate_single_ic50(
     weighted_sum = qsar_pic50 * weights["QSAR ML"]
     modality_pic50s = [qsar_pic50]
 
-    dock_pic50: Optional[float] = None
     if autodock_affinity_kcal is not None:
-        dock_pic50 = autodock_kcal_to_pic50(autodock_affinity_kcal)
+        if dock_calibration is not None:
+            dock_pic50 = dock_calibration["intercept"] + dock_calibration["slope"] * autodock_affinity_kcal
+            dock_note = (
+                f"Learned Ridge pocket calibration (n={dock_calibration['n_pairs']}, R²={dock_calibration['r2']:.2f}) "
+                f"from ΔG={autodock_affinity_kcal:.2f} kcal/mol"
+            )
+        else:
+            dock_pic50 = autodock_kcal_to_pic50(autodock_affinity_kcal)
+            dock_note = (
+                f"Thermodynamic Gibbs 298 K (ΔG={autodock_affinity_kcal:.2f} kcal/mol -> pKi=-ΔG/1.364; "
+                f"add >={MIN_DOCKING_CALIBRATION_PAIRS} docked IC50 pairs for learned pocket calibration)"
+            )
         dock_ic50_nm = pic50_to_ic50_nm(dock_pic50)
-        w_dock = weights["AutoDock Vina (Thermodynamic)"]
+        w_dock = weights["AutoDock Vina"]
         weighted_sum += dock_pic50 * w_dock
         modality_pic50s.append(dock_pic50)
         modalities.append(
             {
-                "method": "AutoDock Vina (Thermodynamic)",
+                "method": "AutoDock Vina",
                 "pic50": round(dock_pic50, 4),
                 "ic50_nm": round(dock_ic50_nm, 3),
                 "ic50_um": round(dock_ic50_nm / 1000.0, 5),
                 "weight": w_dock,
-                "note": f"ΔG = {autodock_affinity_kcal:.2f} kcal/mol -> pKi = -ΔG / 1.364 (298 K, Cheng-Prusoff)",
+                "note": dock_note,
             }
         )
 
-    boltz_pic50: Optional[float] = None
     if boltz_affinity_pred_value is not None:
         conv = convert_boltz_affinity(boltz_affinity_pred_value)
         boltz_pic50 = conv["predicted_pic50"]
@@ -236,16 +281,14 @@ def estimate_single_ic50(
         )
 
     consensus_pic50 = float(weighted_sum)
-    # Combine QSAR uncertainty with inter-modality spread when multiple methods are fused
     inter_modality_std = float(np.std(modality_pic50s)) if len(modality_pic50s) >= 2 else 0.0
-    combined_std = max(qsar_std * (0.85 if len(modality_pic50s) >= 2 else 1.0), inter_modality_std)
-    half_width = 1.96 * combined_std
+    half_width = max(qsar_half_width, 1.96 * inter_modality_std)
+    combined_std = half_width / 1.96
 
     pic50_ci_low = consensus_pic50 - half_width
     pic50_ci_high = consensus_pic50 + half_width
 
     consensus_ic50_nm = pic50_to_ic50_nm(consensus_pic50)
-    # Remember: higher pIC50 = smaller IC50 (stronger inhibition)
     ic50_nm_ci_low = pic50_to_ic50_nm(pic50_ci_high)
     ic50_nm_ci_high = pic50_to_ic50_nm(pic50_ci_low)
 
@@ -255,7 +298,6 @@ def estimate_single_ic50(
         pic50_ci_high,
         hill_slope=hill_slope,
     )
-
     svg = render_molecule_svg(canon) if include_svg else ""
 
     return {
@@ -273,6 +315,7 @@ def estimate_single_ic50(
         "ic50_nm_ci_low": round(ic50_nm_ci_low, 3),
         "ic50_nm_ci_high": round(ic50_nm_ci_high, 3),
         "uncertainty_std": round(combined_std, 4),
+        "ci_method": ci_method,
         "potency_tier": classify_potency(consensus_pic50),
         "relative_potency_vs_reference": None,
         "max_tanimoto_similarity": max_sim,
@@ -289,8 +332,11 @@ def estimate_single_ic50(
 def estimate_ic50_panel(
     active_run: ModelRun,
     items: list[dict[str, Any]],
+    *,
+    db: Optional[Session] = None,
 ) -> dict[str, Any]:
     """Recover IC50 for a panel of compounds and compute relative potency vs. Gold Standard."""
+    dock_cal = fit_docking_pocket_calibration(db, active_run.target_id)
     results = [
         estimate_single_ic50(
             active_run,
@@ -302,6 +348,7 @@ def estimate_ic50_panel(
             is_reference=bool(item.get("is_reference", False)),
             hill_slope=float(item.get("hill_slope", 1.0)),
             include_svg=True,
+            dock_calibration=dock_cal,
         )
         for item in items
     ]
@@ -310,7 +357,6 @@ def estimate_ic50_panel(
     if ref is not None and ref["consensus_ic50_nm"] > 0:
         ref_ic50 = ref["consensus_ic50_nm"]
         for r in results:
-            # Fold ratio: IC50_compound / IC50_reference (1.0 = equal; >1 = weaker; <1 = more potent)
             r["relative_potency_vs_reference"] = round(r["consensus_ic50_nm"] / ref_ic50, 3)
 
     return {

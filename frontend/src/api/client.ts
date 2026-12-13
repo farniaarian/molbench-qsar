@@ -170,6 +170,7 @@ export interface IC50EstimateResult {
   ic50_nm_ci_low: number
   ic50_nm_ci_high: number
   uncertainty_std: number
+  ci_method: string
   potency_tier: 'High' | 'Moderate' | 'Low'
   relative_potency_vs_reference: number | null
   max_tanimoto_similarity: number
