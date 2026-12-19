@@ -24,7 +24,7 @@
 
 **Implementation:** We present **MolBench**, a reproducible multi-target cheminformatics web platform organized into two complementary workspaces: (1) **In-Silico $\mathrm{IC}_{50}$ Recovery**, which estimates missing $\mathrm{IC}_{50}$ values, calibrated **95% Adaptive Conformal prediction intervals**, relative potency ratios against a reference inhibitor, and simulated **Hill–Langmuir dose–response curves** strictly from `SMILES` plus optional `AutoDock` $\Delta G$ and `Boltz-2` inputs; and (2) **QSAR Training & Validation Lab**, which curates exact-relation bioactivity from **ChEMBL**, **BindingDB**, **PubChem BioAssay**, and in-house assays, encodes molecules as **2227-dimensional hybrid vectors** (`ECFP4` + `MACCS` structural keys + 12 physicochemical descriptors), tunes **7 model families** (`RandomForest`, `ExtraTrees`, `XGBoost`, `LightGBM`, `TanimotoSVR`, Bayesian `TanimotoGPR`, and `StackingEnsemble`) under **Bemis–Murcko Scaffold-Grouped CV**, and calibrates uncertainty via **Scaffold-OOF Locally Adaptive Conformal Prediction**.
 
-**Results:** Across three curated mammalian pancreatic triacylglycerol lipase corpora — **Porcine PPL (`P00591`, $N = 278$)**, **Human Lipase (`P16233`, $N = 109$)**, and **Pan-Mammalian Consensus (`P16233 + P00591`, $N = 356$)** — upgrading to `ECFP4 + MACCS + 12 descriptors` with Scaffold-Grouped CV tuning and kernel/ensemble families reduced Murcko Scaffold RMSE by **13.9%–27.7%** across targets: **Porcine PPL** reached Murcko Scaffold **$R^2 = 0.401$, $\mathrm{RMSE} = 0.558$** (`Random R² = 0.928`, `ExtraTrees`; `TanimotoSVR` $R^2 = 0.375$, `TanimotoGPR` $R^2 = 0.366$), and **Pan-Mammalian Consensus** achieved **$R^2 = 0.356$, $\mathrm{RMSE} = 0.597$** with **95.8%–96.0% empirical OOF conformal coverage**. Without requiring wet-lab $\mathrm{IC}_{50}$ input, the Pan-Mammalian model recovers gold-standard **Orlistat** at $\hat{\mathrm{IC}}_{50} = 45.3\;\mathrm{nM}$ (95% CI: `9.2–222.9 nM`, $\sigma_{\mathrm{GPR}} = 0.157$) versus low-potency cinnamon phenylpropanoids **Ethyl cinnamate** ($139.3\;\mu\mathrm{M}$) and **Cinnamaldehyde** ($233.8\;\mu\mathrm{M}$).
+**Results:** Across three curated mammalian pancreatic triacylglycerol lipase corpora — **Porcine PPL (`P00591`, $N = 323$)**, **Human Lipase (`P16233`, $N = 135$)**, and **Pan-Mammalian Consensus (`P16233 + P00591`, $N = 403$)** (enriched with 291 explicit colorimetric `pNP`/`pNPP`/`pNPB` assay records and hydroxycinnamic literature references) — the 7-family Scaffold-Grouped CV engine achieves **Porcine PPL Murcko Scaffold $R^2 = 0.485$, $\mathrm{RMSE} = 0.533$** (`ExtraTrees v3`; `TanimotoSVR` $R^2 = 0.435$, `LightGBM` $R^2 = 0.419$, `TanimotoGPR` $R^2 = 0.401$) with **95.7% empirical OOF conformal coverage** ($q_{0.95} = 3.42$). Without requiring wet-lab $\mathrm{IC}_{50}$ input, the active Porcine PPL model recovers gold-standard **Orlistat** at $\hat{\mathrm{IC}}_{50} = 47.3\;\mathrm{nM}$ (95% CI: `12.7–176.9 nM`) versus cinnamon phenylpropanoids **Cinnamaldehyde** ($152.3\;\mu\mathrm{M}$) and **Ethyl cinnamate** ($155.7\;\mu\mathrm{M}$).
 
 **Availability:** Live web workbench at [https://medic.cinnamonroll.ir](https://medic.cinnamonroll.ir); full source code, tests, and Docker deployment files in this repository.
 
@@ -87,43 +87,43 @@ When wet-lab $\mathrm{IC}_{50}$ measurements are unavailable or compromised, Tab
 
 ### 1. Seven-Model Murcko Scaffold & Random Split Leaderboards
 
-#### Porcine Pancreatic Lipase (`P00591` / `CHEMBL1687677`, $N = 278$ unique molecules from 369 records)
-- **Adaptive Conformal 95% CI:** Empirical OOF coverage **`96.0%`** ($n = 278$, `OOF R² = 0.475`, `OOF MAE = 0.318`, $q_{0.95} = 3.87$).
+#### Porcine Pancreatic Lipase (`P00591` / `CHEMBL1687677`, $N = 323$ unique molecules from 423 records)
+- **Adaptive Conformal 95% CI:** Empirical OOF coverage **`95.7%`** ($n = 323$, $q_{0.95} = 3.42$).
 
 | Algorithm | Murcko $R^2$ | Murcko RMSE | Murcko MAE | Random $R^2$ | Random RMSE | Random MAE |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`ExtraTrees` (Champion `v2`)** | **0.4005** | **0.5582** | **0.4090** | **0.9275** | **0.2621** | **0.1210** |
-| `TanimotoSVR` | 0.3747 | 0.5701 | 0.4247 | 0.8885 | 0.3251 | 0.1831 |
-| `TanimotoGPR` | 0.3660 | 0.5741 | 0.4311 | 0.8908 | 0.3218 | 0.1979 |
-| `RandomForest` | 0.2383 | 0.6293 | 0.4748 | 0.8772 | 0.3413 | 0.2166 |
-| `XGBoost` | 0.2135 | 0.6394 | 0.4706 | 0.8986 | 0.3100 | 0.1516 |
-| `StackingEnsemble` | 0.1156 | 0.6781 | 0.4943 | 0.8950 | 0.3156 | 0.2031 |
-| `LightGBM` | 0.0876 | 0.6887 | 0.5174 | 0.8941 | 0.3169 | 0.1732 |
+| **`ExtraTrees` (Champion `v3`)** | **0.4848** | **0.5332** | **0.3994** | 0.7361 | 0.4819 | 0.3039 |
+| `TanimotoSVR` | 0.4350 | 0.5584 | 0.4152 | 0.7823 | 0.4376 | **0.2792** |
+| `LightGBM` | 0.4190 | 0.5663 | 0.4272 | 0.7265 | 0.4905 | 0.3022 |
+| `StackingEnsemble` | 0.4015 | 0.5748 | 0.4278 | 0.6741 | 0.5355 | 0.3381 |
+| `TanimotoGPR` | 0.4013 | 0.5748 | 0.4311 | **0.7991** | **0.4204** | 0.2998 |
+| `RandomForest` | 0.3820 | 0.5840 | 0.4382 | 0.7273 | 0.4898 | 0.3530 |
+| `XGBoost` | 0.3582 | 0.5951 | 0.4363 | 0.7419 | 0.4765 | 0.2953 |
 
-*(Upgrade impact vs. `v1` 3-model baseline: Murcko Scaffold $R^2$ more than doubled from `0.1922` $\to$ **`0.4005`**, RMSE dropped `0.6480` $\to$ **`0.5582`**.)*
+*(Progression across versions: `v1` 3-model baseline $R^2 = 0.1922$, $\mathrm{RMSE} = 0.6480$ $\to$ `v2` 7-model $N=278$ $R^2 = 0.4005$, $\mathrm{RMSE} = 0.5582$ $\to$ **`v3` `pNP`/phenolic-enriched $N=323$ $R^2 = 0.4848$, $\mathrm{RMSE} = 0.5332$**.)*
 
-#### Pan-Mammalian Consensus (`P16233 + P00591`, $N = 356$ unique molecules from 598 records)
-- **Adaptive Conformal 95% CI:** Empirical OOF coverage **`95.8%`** ($n = 356$, `OOF R² = 0.454`, `OOF MAE = 0.348`, $q_{0.95} = 4.39$).
+#### Pan-Mammalian Consensus (`P16233 + P00591`, $N = 403$ unique molecules from 727 records)
+- **Adaptive Conformal 95% CI:** Empirical OOF coverage **`95.5%`** ($n = 403$, $q_{0.95} = 3.65$).
 
 | Algorithm | Murcko $R^2$ | Murcko RMSE | Murcko MAE | Random $R^2$ | Random RMSE | Random MAE |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`ExtraTrees` (Champion `v1`)** | **0.3560** | **0.5965** | **0.4374** | 0.8651 | 0.3052 | **0.1738** |
-| `XGBoost` | 0.2872 | 0.6276 | 0.4763 | 0.8631 | 0.3076 | 0.1768 |
-| `RandomForest` | 0.2762 | 0.6324 | 0.4851 | 0.8243 | 0.3483 | 0.2398 |
-| `LightGBM` | 0.2683 | 0.6358 | 0.4867 | **0.8668** | **0.3033** | 0.1799 |
-| `TanimotoGPR` | 0.2655 | 0.6371 | 0.4754 | 0.8287 | 0.3440 | 0.2213 |
-| `TanimotoSVR` | 0.2645 | 0.6375 | 0.4738 | 0.8110 | 0.3613 | 0.2244 |
-| `StackingEnsemble` | 0.2102 | 0.6606 | 0.4937 | 0.7999 | 0.3718 | 0.2756 |
+| **`LightGBM` (Champion `v2`)** | **0.2997** | **0.6360** | 0.4632 | 0.8114 | 0.4360 | 0.2465 |
+| `ExtraTrees` | 0.2934 | 0.6389 | **0.4430** | **0.8293** | **0.4148** | 0.2391 |
+| `StackingEnsemble` | 0.2435 | 0.6610 | 0.4759 | 0.7979 | 0.4513 | 0.2823 |
+| `RandomForest` | 0.2417 | 0.6618 | 0.4935 | 0.8194 | 0.4266 | 0.2779 |
+| `TanimotoGPR` | 0.2259 | 0.6687 | 0.4848 | 0.8189 | 0.4271 | 0.2681 |
+| `XGBoost` | 0.2235 | 0.6697 | 0.4713 | 0.8160 | 0.4306 | **0.2275** |
+| `TanimotoSVR` | 0.2092 | 0.6759 | 0.4789 | 0.7801 | 0.4708 | 0.2941 |
 
-*(On Human-only `P16233`, $N = 109$, `StackingEnsemble` reduced Murcko Scaffold RMSE by **27.7%** from `0.7162` $\to$ **`0.5182`** and raised $R^2$ from `-0.860` $\to$ **`+0.026`**; see [`docs/CASE_STUDY_PANCREATIC_LIPASE.md`](docs/CASE_STUDY_PANCREATIC_LIPASE.md) for the complete 3-target breakdown.)*
+*(On Human-only `P16233`, $N = 109\text{–}135$, `StackingEnsemble v3` remains active Champion at Murcko $\mathrm{RMSE} = 0.5182$, while `TanimotoSVR v4` reached Murcko $R^2 = 0.1129$; see [`docs/CASE_STUDY_PANCREATIC_LIPASE.md`](docs/CASE_STUDY_PANCREATIC_LIPASE.md) for the complete 3-target breakdown.)*
 
-### 2. Live In-Silico $\mathrm{IC}_{50}$ Recovery on Reference Panel (Pan-Mammalian `N = 356`, No Wet-Lab $\mathrm{IC}_{50}$ Input)
+### 2. Live In-Silico $\mathrm{IC}_{50}$ Recovery on Reference Panel (Porcine PPL `v3`, `N = 323`, No Wet-Lab $\mathrm{IC}_{50}$ Input)
 
 | Compound | Role | Recovered $\mathrm{pIC}_{50}$ | Recovered $\mathrm{IC}_{50}$ | Adaptive Conformal 95% CI | $\sigma_{\mathrm{GPR}}$ | Relative Potency | $T_{\max}$ (AD) |
 | :--- | :--- | ---: | ---: | :--- | ---: | ---: | :--- |
-| **Orlistat** | Gold Standard | `7.343` | `45.3 nM` | `9.2 – 222.9 nM` | `0.157` | `1.0×` | `1.00` (High) |
-| **Ethyl cinnamate** | Natural Ester | `3.856` | `139.3 µM` | `1.16 µM – 16.7 mM` | `0.473` | `3073×` | `0.48` (Moderate) |
-| **Cinnamaldehyde** | Natural Aldehyde | `3.631` | `233.8 µM` | `1.41 µM – 38.8 mM` | `0.505` | `5157×` | `0.43` (Moderate) |
+| **Orlistat** | Gold Standard | `7.325` | `47.3 nM` | `12.7 – 176.9 nM` | `0.167` | `1.0×` | `1.00` (High) |
+| **Cinnamaldehyde** | Natural Aldehyde | `3.817` | `152.3 µM` | `1.97 µM – 11.76 mM` | `0.552` | `3217×` | `0.43` (Moderate) |
+| **Ethyl cinnamate** | Natural Ester | `3.808` | `155.7 µM` | `2.58 µM – 9.39 mM` | `0.521` | `3287×` | `0.49` (Moderate) |
 
 ---
 
