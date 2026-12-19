@@ -13,7 +13,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_settings
 from app.database import init_db
-from app.routers import boltz_router, measurements, models_router, predict, targets
+from app.routers import assay_router, boltz_router, measurements, models_router, predict, targets
 
 settings = get_settings()
 
@@ -53,6 +53,7 @@ app.add_middleware(
 )
 
 app.include_router(targets.router)
+app.include_router(assay_router.router)
 app.include_router(measurements.router)
 app.include_router(predict.router)
 app.include_router(models_router.router)

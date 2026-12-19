@@ -238,6 +238,102 @@ class DoseResponsePointOut(BaseModel):
     ci_high_pct: float
 
 
+class SimulatedWellReadoutOut(BaseModel):
+    conc_um: float
+    conc_nm: float
+    inhibition_pct: float
+    ci_low_pct: float
+    ci_high_pct: float
+    expected_absorbance: float
+    absorbance_ci_low: float
+    absorbance_ci_high: float
+
+
+class AssayProtocolUpsert(BaseModel):
+    protocol_name: str = Field(..., min_length=2, max_length=200)
+    substrate_name: str = Field(..., min_length=2, max_length=200)
+    substrate_smiles: Optional[str] = Field(default=None, max_length=1000)
+    substrate_conc_um: Optional[float] = Field(default=None, gt=0.0, lt=1e7)
+    km_um: Optional[float] = Field(default=None, gt=0.0, lt=1e7)
+    readout_type: Literal["spectrophotometric", "fluorometric", "luminescence", "lc_ms"] = "spectrophotometric"
+    wavelength_nm: Optional[int] = Field(default=None, ge=190, le=1200)
+    chromophore_product: Optional[str] = Field(default=None, max_length=200)
+    buffer_name: Optional[str] = Field(default=None, max_length=200)
+    buffer_ph: Optional[float] = Field(default=None, ge=1.0, le=14.0)
+    temperature_c: float = Field(default=37.0, ge=0.0, le=90.0)
+    incubation_min: Optional[float] = Field(default=None, gt=0.0, le=1440.0)
+    solvent_cosolvent: Optional[str] = Field(default=None, max_length=200)
+    gold_standard_name: Optional[str] = Field(default=None, max_length=200)
+    gold_standard_smiles: Optional[str] = Field(default=None, max_length=1000)
+    blank_absorbance: float = Field(default=0.05, ge=0.0, le=4.0)
+    control_absorbance: float = Field(default=0.85, ge=0.0, le=4.0)
+    default_concentrations_um: list[float] = Field(
+        default_factory=lambda: [0.01, 0.1, 1.0, 10.0, 50.0, 100.0, 500.0],
+        max_length=20,
+    )
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class AssayProtocolOut(BaseModel):
+    id: int
+    target_id: int
+    protocol_name: str
+    substrate_name: str
+    substrate_smiles: Optional[str]
+    substrate_conc_um: Optional[float]
+    km_um: Optional[float]
+    cheng_prusoff_factor: float
+    readout_type: str
+    wavelength_nm: Optional[int]
+    chromophore_product: Optional[str]
+    buffer_name: Optional[str]
+    buffer_ph: Optional[float]
+    temperature_c: float
+    incubation_min: Optional[float]
+    solvent_cosolvent: Optional[str]
+    gold_standard_name: Optional[str]
+    gold_standard_smiles: Optional[str]
+    blank_absorbance: float
+    control_absorbance: float
+    default_concentrations_um: list[float]
+    notes: Optional[str]
+    updated_at: datetime
+
+
+class RawAbsorbancePoint(BaseModel):
+    conc_um: float = Field(..., gt=0.0, lt=1e8)
+    absorbance: float = Field(..., ge=0.0, le=5.0)
+
+
+class RawAssayAnalyzeRequest(BaseModel):
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+    blank_absorbance: float = Field(..., ge=0.0, le=5.0)
+    control_absorbance: float = Field(..., ge=0.0, le=5.0)
+    wavelength_nm: Optional[int] = Field(default=None, ge=190, le=1200)
+    points: list[RawAbsorbancePoint] = Field(..., min_length=1, max_length=40)
+
+
+class ComputedAbsorbancePointOut(BaseModel):
+    conc_um: float
+    absorbance: float
+    inhibition_pct: float
+
+
+class RawAssayAnalyzeResponse(BaseModel):
+    enzyme_health_status: Literal["Healthy", "Weak Signal", "Degraded / Inactive Enzyme"]
+    enzyme_health_message: str
+    net_control_signal_au: float
+    signal_to_background: float
+    computed_points: list[ComputedAbsorbancePointOut]
+    fitted_ic50_um: Optional[float] = None
+    fitted_ic50_nm: Optional[float] = None
+    fitted_pic50: Optional[float] = None
+    fitted_hill_slope: Optional[float] = None
+    fit_r2: Optional[float] = None
+    fit_converged: bool
+    fit_note: str
+
+
 class IC50EstimateOut(BaseModel):
     compound_name: Optional[str]
     input_smiles: str
@@ -267,12 +363,16 @@ class IC50EstimateOut(BaseModel):
     descriptors: DescriptorsOut
     structure_svg: str
     dose_response_curve: list[DoseResponsePointOut]
+    assay_readout_table: list[SimulatedWellReadoutOut] = Field(default_factory=list)
+    recommended_dilution_um: list[float] = Field(default_factory=list)
 
 
 class IC50PanelEstimateResponse(BaseModel):
     model_version: str
     model_algorithm: str
     reference_compound: Optional[str] = None
+    assay_protocol: Optional[AssayProtocolOut] = None
+    cheng_prusoff_factor: float = 1.0
     results: list[IC50EstimateOut]
 
 

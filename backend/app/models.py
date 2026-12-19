@@ -56,6 +56,53 @@ class Target(Base):
     jobs: Mapped[list["BackgroundJob"]] = relationship(
         back_populates="target", cascade="all, delete-orphan"
     )
+    assay_protocol: Mapped[Optional["AssayProtocol"]] = relationship(
+        back_populates="target", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class AssayProtocol(Base):
+    """Configurable wet-lab enzymatic assay environment linked to a biological target."""
+
+    __tablename__ = "assay_protocols"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    target_id: Mapped[int] = mapped_column(
+        ForeignKey("targets.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+
+    protocol_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    substrate_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    substrate_smiles: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    substrate_conc_um: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    km_um: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    readout_type: Mapped[str] = mapped_column(String(32), default="spectrophotometric", nullable=False)
+    wavelength_nm: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    chromophore_product: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+    buffer_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    buffer_ph: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    temperature_c: Mapped[float] = mapped_column(Float, default=37.0, nullable=False)
+    incubation_min: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    solvent_cosolvent: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+    gold_standard_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    gold_standard_smiles: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+
+    blank_absorbance: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
+    control_absorbance: Mapped[float] = mapped_column(Float, default=0.85, nullable=False)
+    default_concentrations_um: Mapped[list] = mapped_column(
+        JSON, default=lambda: [0.01, 0.1, 1.0, 10.0, 50.0, 100.0, 500.0], nullable=False
+    )
+
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False
+    )
+
+    target: Mapped["Target"] = relationship(back_populates="assay_protocol")
 
 
 class Measurement(Base):

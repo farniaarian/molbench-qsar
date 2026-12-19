@@ -75,12 +75,11 @@ $$
 
 At inference time, $\mathrm{CI}_{95\%}(x) = \hat{y}(x) \pm q_{0.95}\,\sigma_{\mathrm{GPR}}(x)$ automatically produces tight intervals for well-represented analogs and wider intervals for structurally distant scaffolds, with finite-sample empirical coverage verified on OOF scaffolds.
 
-### 4. In-Silico $\mathrm{IC}_{50}$ Recovery, Multi-Modal Fusion & Hill Curve Simulation
-When wet-lab $\mathrm{IC}_{50}$ measurements are unavailable or compromised, Tab 1 fuses `QSAR ML` with optional **AutoDock Vina** ($\mathrm{p}K_i = -\Delta G / 1.3643$ at $298.15\;\mathrm{K}$, or learned `Ridge` pocket calibration when $\ge 8$ docked $\mathrm{IC}_{50}$ pairs exist) and **Boltz-2** ($\mathrm{pIC}_{50} = 6 - y$, $\Delta G_{\text{est}} \approx -(6 - y) \times 1.364\;\mathrm{kcal/mol}$) using Tanimoto-AD-adapted weights, and simulates **Hill–Langmuir dose–response curves**:
-
-$$
-\%\,\mathrm{Inhibition}(C) = \frac{100}{1 + \left(\dfrac{\mathrm{IC}_{50}}{C}\right)^{n_H}}
-$$
+### 4. In-Silico $\mathrm{IC}_{50}$ Recovery, Configurable Enzymatic Assay Environment & Raw OD QC
+When wet-lab $\mathrm{IC}_{50}$ measurements are unavailable or compromised, Tab 1 couples multi-modal recovery (`QSAR ML` + optional **AutoDock Vina** and **Boltz-2**) with a per-target **Configurable Assay Protocol** (`AssayProtocol`):
+- **Temperature-Dependent Gibbs & Cheng–Prusoff Conversion:** Converts `AutoDock` $\Delta G$ at the configured assay temperature $T$ and applies competitive shift $\mathrm{pIC}_{50} = -\Delta G / (RT\ln 10) - \log_{10}(1 + [S]/K_m)$ whenever substrate concentration $[S]$ and $K_m$ are specified (Cheng & Prusoff, 1973).
+- **Virtual Spectrophotometer Plate Readout & Dilution Planning:** Simulates continuous **Hill–Langmuir dose–response curves** ($\%\,\mathrm{Inhibition}(C) = 100 / [1 + (\mathrm{IC}_{50}/C)^{n_H}]$), expected optical densities $A_\lambda(C)$ at the assay detection wavelength $\lambda$ (e.g., `405 nm` for *p*-nitrophenol from `pNPP`) with 95% confidence bounds, and a 7-point fresh-enzyme serial dilution series.
+- **Raw Spectrophotometer Enzyme Activity QC:** Evaluates uninhibited catalytic window ($\Delta A = A_{\mathrm{control}} - A_{\mathrm{blank}}$ and $\mathrm{S/B}$) to flag degraded/inactive enzyme runs ($\Delta A < 0.12\;\mathrm{AU}$ or $\mathrm{S/B} < 1.8\times$) and performs bounded nonlinear Hill regression (`scipy.optimize.curve_fit`) on healthy assays.
 
 ---
 
@@ -136,7 +135,7 @@ cp .env.example .env
 mkdir -p data && chown -R 1000:1000 data
 docker compose up -d --build
 
-# Backend test suite (9 unit & end-to-end integration tests)
+# Backend test suite (12 unit & end-to-end integration tests)
 cd backend && .venv/bin/pytest -v
 ```
 
@@ -153,4 +152,5 @@ cd backend && .venv/bin/pytest -v
 7. **Zdrazil, B., et al. (2024).** ChEMBL; **Gilson, M. K., et al. (2016).** BindingDB; **Kim, S., et al. (2023).** PubChem. *Nucleic Acids Research*.
 8. **Eberhardt, J., et al. (2021).** AutoDock Vina 1.2.0. *J. Chem. Inf. Model.*, 61(8), 3891–3898.
 9. **Passaro, S., et al. (2025).** Boltz-2: Towards Accurate and Fast Binding Affinity Prediction. *MIT CSAIL / Recursion*.
-10. **Landrum, G. et al.** RDKit: Open-Source Cheminformatics Software. [https://www.rdkit.org](https://www.rdkit.org).
+10. **Cheng, Y., & Prusoff, W. H. (1973).** Relationship between the inhibition constant ($K_I$) and the concentration of inhibitor which causes 50 per cent inhibition ($I_{50}$) of an enzymatic reaction. *Biochem. Pharmacol.*, 22(23), 3099–3108.
+11. **Landrum, G. et al.** RDKit: Open-Source Cheminformatics Software. [https://www.rdkit.org](https://www.rdkit.org).

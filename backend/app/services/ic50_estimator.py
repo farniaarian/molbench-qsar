@@ -17,7 +17,12 @@ import numpy as np
 from sklearn.linear_model import Ridge
 from sqlalchemy.orm import Session
 
-from app.models import Measurement, ModelRun
+from app.models import AssayProtocol, Measurement, ModelRun
+from app.services.assay_simulator import (
+    compute_cheng_prusoff_factor,
+    recommend_dilution_series_um,
+    simulate_spectrophotometer_wells,
+)
 from app.services.boltz import convert_boltz_affinity
 from app.services.chemistry import (
     FEATURE_SCHEMA_V1,
@@ -193,8 +198,9 @@ def estimate_single_ic50(
     hill_slope: float = 1.0,
     include_svg: bool = True,
     dock_calibration: Optional[dict[str, Any]] = None,
+    assay_protocol: Optional[AssayProtocol] = None,
 ) -> dict[str, Any]:
-    """Recover IC50 & learned 95% confidence interval without requiring wet-lab IC50."""
+    """Recover IC50, learned 95% CI, Hill curve, and virtual spectrophotometer plate readout."""
     canon = canonicalize_smiles(smiles)
     bundle = load_model_bundle(active_run.artifact_path)
     schema = bundle.get("feature_schema", FEATURE_SCHEMA_V1)
@@ -234,6 +240,13 @@ def estimate_single_ic50(
     weighted_sum = qsar_pic50 * weights["QSAR ML"]
     modality_pic50s = [qsar_pic50]
 
+    temp_k = (assay_protocol.temperature_c + 273.15) if assay_protocol is not None else STANDARD_TEMP_K
+    cp_factor = (
+        compute_cheng_prusoff_factor(assay_protocol.substrate_conc_um, assay_protocol.km_um)
+        if assay_protocol is not None
+        else 1.0
+    )
+
     if autodock_affinity_kcal is not None:
         if dock_calibration is not None:
             dock_pic50 = dock_calibration["intercept"] + dock_calibration["slope"] * autodock_affinity_kcal
@@ -242,11 +255,20 @@ def estimate_single_ic50(
                 f"from ΔG={autodock_affinity_kcal:.2f} kcal/mol"
             )
         else:
-            dock_pic50 = autodock_kcal_to_pic50(autodock_affinity_kcal)
-            dock_note = (
-                f"Thermodynamic Gibbs 298 K (ΔG={autodock_affinity_kcal:.2f} kcal/mol -> pKi=-ΔG/1.364; "
-                f"add >={MIN_DOCKING_CALIBRATION_PAIRS} docked IC50 pairs for learned pocket calibration)"
-            )
+            pki = autodock_kcal_to_pic50(autodock_affinity_kcal, temp_k=temp_k)
+            cp_shift = math.log10(cp_factor)
+            dock_pic50 = pki - cp_shift
+            temp_c_val = temp_k - 273.15
+            if cp_factor > 1.0001:
+                dock_note = (
+                    f"Gibbs ({temp_c_val:.1f}°C) + Cheng-Prusoff (1+[S]/Km={cp_factor:.2f}): "
+                    f"ΔG={autodock_affinity_kcal:.2f} kcal/mol -> pKi={pki:.2f}, pIC50={dock_pic50:.2f}"
+                )
+            else:
+                dock_note = (
+                    f"Thermodynamic Gibbs ({temp_c_val:.1f}°C, ΔG={autodock_affinity_kcal:.2f} kcal/mol -> "
+                    f"pKi={pki:.2f}; set [S] & Km in Assay Protocol for Cheng-Prusoff shift)"
+                )
         dock_ic50_nm = pic50_to_ic50_nm(dock_pic50)
         w_dock = weights["AutoDock Vina"]
         weighted_sum += dock_pic50 * w_dock
@@ -298,6 +320,25 @@ def estimate_single_ic50(
         pic50_ci_high,
         hill_slope=hill_slope,
     )
+
+    concs_um = (
+        [float(x) for x in assay_protocol.default_concentrations_um]
+        if (assay_protocol is not None and assay_protocol.default_concentrations_um)
+        else [0.01, 0.1, 1.0, 10.0, 50.0, 100.0, 500.0]
+    )
+    blank_abs = assay_protocol.blank_absorbance if assay_protocol is not None else 0.05
+    ctrl_abs = assay_protocol.control_absorbance if assay_protocol is not None else 0.85
+
+    readout_table = simulate_spectrophotometer_wells(
+        consensus_pic50,
+        pic50_ci_low,
+        pic50_ci_high,
+        concentrations_um=concs_um,
+        blank_absorbance=blank_abs,
+        control_absorbance=ctrl_abs,
+        hill_slope=hill_slope,
+    )
+    rec_dilutions = recommend_dilution_series_um(consensus_ic50_nm)
     svg = render_molecule_svg(canon) if include_svg else ""
 
     return {
@@ -326,6 +367,8 @@ def estimate_single_ic50(
         "descriptors": desc.to_dict(),
         "structure_svg": svg,
         "dose_response_curve": curve,
+        "assay_readout_table": readout_table,
+        "recommended_dilution_um": rec_dilutions,
     }
 
 
@@ -335,8 +378,12 @@ def estimate_ic50_panel(
     *,
     db: Optional[Session] = None,
 ) -> dict[str, Any]:
-    """Recover IC50 for a panel of compounds and compute relative potency vs. Gold Standard."""
+    """Recover IC50 for a panel of compounds using target's AssayProtocol if configured."""
     dock_cal = fit_docking_pocket_calibration(db, active_run.target_id)
+    proto: Optional[AssayProtocol] = None
+    if db is not None:
+        proto = db.query(AssayProtocol).filter(AssayProtocol.target_id == active_run.target_id).first()
+
     results = [
         estimate_single_ic50(
             active_run,
@@ -349,6 +396,7 @@ def estimate_ic50_panel(
             hill_slope=float(item.get("hill_slope", 1.0)),
             include_svg=True,
             dock_calibration=dock_cal,
+            assay_protocol=proto,
         )
         for item in items
     ]
@@ -359,9 +407,23 @@ def estimate_ic50_panel(
         for r in results:
             r["relative_potency_vs_reference"] = round(r["consensus_ic50_nm"] / ref_ic50, 3)
 
+    cp_factor = (
+        compute_cheng_prusoff_factor(proto.substrate_conc_um, proto.km_um)
+        if proto is not None
+        else 1.0
+    )
+
+    proto_out = None
+    if proto is not None:
+        from app.routers.assay_router import _serialize_protocol
+
+        proto_out = _serialize_protocol(proto).model_dump()
+
     return {
         "model_version": active_run.version_tag,
         "model_algorithm": active_run.best_algorithm,
         "reference_compound": ref["compound_name"] if ref else None,
+        "assay_protocol": proto_out,
+        "cheng_prusoff_factor": round(cp_factor, 4),
         "results": results,
     }

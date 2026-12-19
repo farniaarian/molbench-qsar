@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ModelRun, Target
+from app.models import AssayProtocol, ModelRun, Target
 from app.schemas import (
     BatchPredictRequest,
     IC50EstimateOut,
@@ -104,6 +104,7 @@ def estimate_ic50_single(
     active_run = _get_active_model(db, target_id)
     try:
         dock_cal = fit_docking_pocket_calibration(db, target_id)
+        proto = db.query(AssayProtocol).filter(AssayProtocol.target_id == target_id).first()
         res = estimate_single_ic50(
             active_run,
             smiles=payload.smiles,
@@ -115,6 +116,7 @@ def estimate_ic50_single(
             hill_slope=payload.hill_slope,
             include_svg=True,
             dock_calibration=dock_cal,
+            assay_protocol=proto,
         )
     except InvalidSmilesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

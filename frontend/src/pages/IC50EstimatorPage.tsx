@@ -13,10 +13,12 @@ import {
 } from 'lucide-react'
 import {
   api,
+  type AssayProtocol,
   type IC50EstimateInput,
   type IC50PanelEstimateResponse,
   type TargetSummary,
 } from '../api/client'
+import { AssayEnvironmentPanel } from '../components/AssayEnvironmentPanel'
 import { DoseResponseChart, formatConc } from '../components/DoseResponseChart'
 
 interface IC50EstimatorPageProps {
@@ -52,9 +54,29 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
   const [draftIsRef, setDraftIsRef] = useState(false)
 
   const [panel, setPanel] = useState<PanelDraftItem[]>([])
+  const [activeProtocol, setActiveProtocol] = useState<AssayProtocol | null>(null)
   const [estimating, setEstimating] = useState(false)
   const [response, setResponse] = useState<IC50PanelEstimateResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const handleAddGoldStandard = (goldName: string, goldSmiles: string) => {
+    setPanel((prev) => {
+      if (prev.some((p) => p.smiles === goldSmiles)) return prev
+      const cleared = prev.map((p) => ({ ...p, is_reference: false }))
+      return [
+        {
+          localId: `gold-${Date.now()}`,
+          compound_name: goldName,
+          smiles: goldSmiles,
+          autodock_affinity_kcal: '',
+          boltz_affinity_pred_value: '',
+          boltz_probability: '',
+          is_reference: true,
+        },
+        ...cleared,
+      ]
+    })
+  }
 
   const hasActiveModel = Boolean(target.active_model_version)
 
@@ -274,6 +296,13 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
           </button>
         </div>
       )}
+
+      {/* Configurable Wet-Lab Assay Environment & Raw OD QC */}
+      <AssayEnvironmentPanel
+        target={target}
+        onLoadGoldStandard={handleAddGoldStandard}
+        onProtocolChanged={setActiveProtocol}
+      />
 
       {/* Multi-Compound Panel Input Builder */}
       <section className="rounded-xl border border-[#E4E6E1] bg-white p-5">
@@ -645,6 +674,60 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
                       ))}
                     </div>
                   </div>
+
+                  {/* Virtual Spectrophotometer Plate Readout & Recommended Dilution Series */}
+                  {r.assay_readout_table && r.assay_readout_table.length > 0 && (
+                    <div className="mt-3.5 border-t border-[#EAECE7] pt-3">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#1D4E7A]">
+                          Simulated Spectrophotometer Plate Readout{' '}
+                          {response.assay_protocol?.wavelength_nm
+                            ? `(OD @ ${response.assay_protocol.wavelength_nm} nm · ${response.assay_protocol.substrate_name})`
+                            : activeProtocol?.wavelength_nm
+                              ? `(OD @ ${activeProtocol.wavelength_nm} nm)`
+                              : '(Expected OD)'}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#5A636E]">
+                          Blank {(response.assay_protocol?.blank_absorbance ?? 0.05).toFixed(2)} · Control{' '}
+                          {(response.assay_protocol?.control_absorbance ?? 0.85).toFixed(2)} AU
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto rounded-md border border-[#EAECE7]">
+                        <table className="w-full text-left font-mono text-[11px]">
+                          <thead>
+                            <tr className="bg-[#FAFAF8] text-[10px] text-[#5A636E]">
+                              <th className="px-2 py-1.5">Conc (µM)</th>
+                              <th className="px-2 py-1.5 text-right">% Inhibition</th>
+                              <th className="px-2 py-1.5 text-right">Expected OD (AU)</th>
+                              <th className="px-2 py-1.5 text-right">95% OD Band</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#F0F1EC]">
+                            {r.assay_readout_table.map((w) => (
+                              <tr key={w.conc_um}>
+                                <td className="px-2 py-1 tabular-nums text-[#14171A]">{w.conc_um}</td>
+                                <td className="px-2 py-1 text-right font-semibold tabular-nums text-[#0D7A5F]">
+                                  {w.inhibition_pct.toFixed(1)}%
+                                </td>
+                                <td className="px-2 py-1 text-right tabular-nums text-[#14171A]">
+                                  {w.expected_absorbance.toFixed(3)}
+                                </td>
+                                <td className="px-2 py-1 text-right text-[10px] tabular-nums text-[#6B7280]">
+                                  {w.absorbance_ci_low.toFixed(3)} – {w.absorbance_ci_high.toFixed(3)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {r.recommended_dilution_um.length > 0 && (
+                        <div className="mt-2 rounded bg-[#FAFAF8] px-2.5 py-1.5 text-[10px] text-[#4B5563]">
+                          <strong className="text-[#14171A]">Recommended fresh-enzyme serial dilution (µM):</strong>{' '}
+                          <span className="font-mono">{r.recommended_dilution_um.join(' · ')}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </article>
             ))}

@@ -57,3 +57,15 @@ Because **Porcine Pancreatic Lipase (`P00591`, $N = 278$)** is the primary comme
 | **Cinnamaldehyde** | `3.631` | `233.8 µM` | `1.41 µM – 38.8 mM` | `0.505` | `5157×` | `0.43` | Moderate Confidence |
 
 Notice how Bayesian `TanimotoGPR` $\sigma(x)$ adapts automatically to chemical distance: $\sigma_{\mathrm{GPR}} = 0.157$ for Orlistat (tight 95% CI) versus $\sigma_{\mathrm{GPR}} \in [0.473, 0.505]$ for distant cinnamon scaffolds (appropriately wider interval, signaling the value of adding `AutoDock Vina` $\Delta G$ or `Boltz-2` co-folding in Tab 1).
+
+---
+
+## 4. Virtual Spectrophotometer Simulation (`pNPP @ 405 nm`, `37 °C`, `pH 7.4`)
+
+Configuring the target's `AssayProtocol` for colorimetric hydrolysis of *p*-nitrophenyl palmitate (`pNPP`, `500 µM`) to *p*-nitrophenol (`405 nm`, $A_{\mathrm{blank}} = 0.050\;\mathrm{AU}$, $A_{\mathrm{control}} = 0.850\;\mathrm{AU}$, `Orlistat` Gold Standard) produces predicted optical densities and recommended fresh-enzyme serial dilutions:
+
+| Compound | `0.1 µM` OD (`% Inh`) | `10 µM` OD (`% Inh`) | `100 µM` OD (`% Inh`) | `500 µM` OD (`% Inh`) | Recommended 7-Point Dilution (`µM`) |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| **Orlistat** | `0.300` (`68.8%`) | `0.054` (`99.6%`) | `0.050` (`100%`) | `0.050` (`100%`) | `0.0014, 0.0045, 0.014, 0.045, 0.14, 0.45, 1.36` |
+| **Ethyl cinnamate** | `0.849` (`0.1%`) | `0.796` (`6.7%`) | `0.516` (`41.8%`) | `0.224` (`78.2%`) | `4.18, 13.9, 41.8, 139, 418, 1393, 4180` |
+| **Cinnamaldehyde** | `0.850` (`0.0%`) | `0.817` (`4.1%`) | `0.610` (`30.0%`) | `0.305` (`68.1%`) | `7.01, 23.4, 70.1, 234, 701, 2338, 7014` |

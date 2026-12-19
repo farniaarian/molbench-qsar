@@ -6,10 +6,33 @@ MolBench uses SQLAlchemy 2.0 ORM with **SQLite WAL mode** by default (zero-ops s
 
 ```mermaid
 erDiagram
+    TARGET ||--o| ASSAY_PROTOCOL : defines
     TARGET ||--o{ MEASUREMENT : contains
     TARGET ||--o{ MODEL_RUN : versions
     TARGET ||--o{ BOLTZ_PREDICTION : benchmarks
     TARGET ||--o{ BACKGROUND_JOB : tracks
+
+    ASSAY_PROTOCOL {
+        int id PK
+        int target_id FK
+        string protocol_name
+        string substrate_name
+        string substrate_smiles
+        float substrate_conc_um
+        float km_um
+        string readout_type
+        int wavelength_nm
+        string chromophore_product
+        string buffer_name
+        float buffer_ph
+        float temperature_c
+        float incubation_min
+        string gold_standard_name
+        string gold_standard_smiles
+        float blank_absorbance
+        float control_absorbance
+        json default_concentrations_um
+    }
 
     TARGET {
         int id PK
@@ -105,18 +128,26 @@ Interactive OpenAPI/Swagger documentation is available at `/docs`.
 | `POST` | `/api/targets/{target_id}/measurements/import-csv` | Batch CSV ingestion (5 MB cap) with automatic retrain threshold check |
 | `GET` | `/api/targets/{target_id}/measurements/export-csv` | Formula-injection-safe CSV export |
 
+### Configurable Assay Environment & Raw Spectrophotometer QC
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/targets/{target_id}/assay-protocol` | Fetch the active enzymatic assay protocol (substrate, $[S]$, $K_m$, $\lambda\;\mathrm{nm}$, buffer, temperature, Gold Standard, baseline OD) |
+| `PUT` | `/api/targets/{target_id}/assay-protocol` | Create or update the target's enzymatic assay protocol with RDKit SMILES canonicalization and Cheng–Prusoff factor computation |
+| `DELETE` | `/api/targets/{target_id}/assay-protocol` | Remove the configured assay protocol for the target |
+| `POST` | `/api/targets/{target_id}/assay/analyze-raw` | Evaluate raw spectrophotometer `OD` readings for enzyme activity QC ($\Delta A$, $\mathrm{S/B}$) and fit nonlinear Hill $\mathrm{IC}_{50}$ when healthy |
+
 ### Real-Time QSAR Inference & In-Silico IC50 Recovery
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/targets/{target_id}/estimate-ic50` | Recover missing `IC50`, 95% CI, AD-weighted multi-modal consensus (`QSAR` + `AutoDock` + `Boltz-2`) & Hill curve |
-| `POST` | `/api/targets/{target_id}/estimate-ic50/panel` | Multi-compound recovery panel with overlaid Hill curves and relative potency vs. Gold Standard reference |
+| `POST` | `/api/targets/{target_id}/estimate-ic50` | Recover missing `IC50`, Adaptive Conformal 95% CI, Cheng–Prusoff multi-modal consensus (`QSAR` + `AutoDock` + `Boltz-2`), Hill curve & simulated `OD @ λ nm` table |
+| `POST` | `/api/targets/{target_id}/estimate-ic50/panel` | Multi-compound recovery panel with overlaid Hill curves, virtual spectrophotometer plate readouts, recommended serial dilutions & relative potency vs. Gold Standard |
 | `POST` | `/api/targets/{target_id}/predict` | Single-compound QSAR `pIC50`, `IC50`, uncertainty SD, Tanimoto AD, Lipinski/QED & 2D SVG |
 | `POST` | `/api/targets/{target_id}/predict/batch` | Screen up to 100 candidate SMILES in a single call |
 
 ### Training, Tuning & Model Registry
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/targets/{target_id}/train` | Enqueue RF / XGBoost / LightGBM training + CV tuning + Champion/Challenger gate |
+| `POST` | `/api/targets/{target_id}/train` | Enqueue 7-family Scaffold-Grouped CV training (`ExtraTrees`, `RF`, `XGB`, `LGBM`, `TanimotoSVR`, `TanimotoGPR`, `Stacking`) + Adaptive Conformal calibration + Champion/Challenger gate |
 | `GET` | `/api/targets/{target_id}/models` | List versioned `ModelRun` history & per-algorithm leaderboards |
 | `POST` | `/api/targets/{target_id}/models/{run_id}/promote` | Manually promote or roll back any model version to active Champion |
 | `GET` | `/api/targets/{target_id}/jobs` | List recent background sync/training jobs |

@@ -38,16 +38,17 @@ Every input SMILES $s$ is parsed by RDKit and canonicalized to its isomeric cano
 
 ---
 
-## 2. Molecular Feature Engineering
+## 2. Hybrid Molecular Feature Engineering ($\mathbf{x} \in \mathbb{R}^{2227}$)
 
-Each canonical molecule $\tilde{s}$ is represented by a 2055-dimensional vector:
+Each canonical molecule $\tilde{s}$ is represented by a 2227-dimensional hybrid descriptor vector:
 
 $$
-\mathbf{x}(\tilde{s}) = \begin{bmatrix} \mathbf{f}_{\mathrm{ECFP4}}(\tilde{s}) \\ \mathbf{d}(\tilde{s}) \end{bmatrix} \in \mathbb{R}^{2055}
+\mathbf{x}(\tilde{s}) = \begin{bmatrix} \mathbf{f}_{\mathrm{ECFP4}}(\tilde{s}) \\ \mathbf{f}_{\mathrm{MACCS}}(\tilde{s}) \\ \mathbf{d}(\tilde{s}) \end{bmatrix} \in \mathbb{R}^{2227}
 $$
 
-- **Morgan Circular Fingerprint ($\mathbf{f}_{\mathrm{ECFP4}} \in \{0,1\}^{2048}$):** Generated via RDKit's `GetMorganGenerator(radius=2, fpSize=2048)` (ECFP4 equivalent), encoding radial atom-environment hashes up to 2 bonds from each heavy atom.
-- **Physicochemical Descriptor Vector ($\mathbf{d} \in \mathbb{R}^{7}$):**
+- **Morgan Circular Fingerprint ($\mathbf{f}_{\mathrm{ECFP4}} \in \{0,1\}^{2048}$):** Generated via RDKit's `GetMorganGenerator(radius=2, fpSize=2048)` (ECFP4 equivalent, Rogers & Hahn, 2010), encoding radial atom-environment hashes up to 2 bonds from each heavy atom.
+- **MACCS Structural Keys ($\mathbf{f}_{\mathrm{MACCS}} \in \{0,1\}^{167}$):** Explicit medicinal-chemistry pharmacophore keys (Durant et al., 2002) capturing functional motifs such as $\beta$-lactones, conjugated carbonyls, aromatic esters, and heterocycles.
+- **Physicochemical Descriptor Vector ($\mathbf{d} \in \mathbb{R}^{12}$):**
   1. Molecular Weight ($\mathrm{MW}$, Da)
   2. Wildman–Crippen Partition Coefficient ($\mathrm{LogP}$)
   3. Hydrogen-Bond Donors ($\mathrm{HBD}$)
@@ -55,6 +56,11 @@ $$
   5. Topological Polar Surface Area ($\mathrm{TPSA}$, $\text{\AA}^2$)
   6. Rotatable Bond Count ($\mathrm{RotB}$)
   7. Quantitative Estimate of Drug-likeness ($\mathrm{QED} \in [0,1]$, Bickerton et al., *Nature Chemistry* 2012)
+  8. Fraction of $sp^3$ Hybridized Carbons ($\mathrm{FractionCSP3}$)
+  9. Aromatic Ring Count
+  10. Aliphatic Ring Count
+  11. Heavy Atom Count
+  12. Wildman–Crippen Molar Refractivity ($\mathrm{MolMR}$)
 
 Additionally, **Lipinski's Rule of 5** flags violations of $\mathrm{MW} > 500$, $\mathrm{LogP} > 5$, $\mathrm{HBD} > 5$, and $\mathrm{HBA} > 10$ (passing when violations $\le 1$).
 
@@ -70,15 +76,19 @@ Compounds marked `is_benchmark_compound = true` are filtered out by canonical SM
 
 ---
 
-## 4. Multi-Family Regression & Hyperparameter Optimization
+## 4. Seven-Family Regression Arena & Scaffold-Grouped CV Tuning
 
-Three tree-ensemble regressors suited to high-dimensional sparse binary fingerprints concatenated with continuous descriptors are tuned via 3-fold `RandomizedSearchCV` optimizing negative RMSE strictly inside the Murcko training split:
+Seven diverse model families suited to sparse molecular fingerprints combined with continuous descriptors are tuned via `RandomizedSearchCV` using **`GroupKFold` grouped strictly by Bemis–Murcko scaffold** inside the training partition:
 
-| Estimator | Key Tuned Hyperparameters |
+| Estimator | Architecture & Key Tuned Hyperparameters |
 | :--- | :--- |
-| **RandomForestRegressor** | `n_estimators` $\in \{150, 250, 400\}$, `max_depth` $\in \{\text{None}, 12, 20, 30\}$, `min_samples_split` $\in \{2, 5, 8\}$, `min_samples_leaf` $\in \{1, 2, 4\}$, `max_features` $\in \{\text{sqrt}, 0.3, 0.5\}$ |
-| **XGBRegressor (`hist`)** | `n_estimators` $\in \{150, 250, 400\}$, `max_depth` $\in \{4, 6, 8\}$, `learning_rate` $\in \{0.03, 0.06, 0.1\}$, `subsample` $\in \{0.7, 0.85, 1.0\}$, `colsample_bytree` $\in \{0.4, 0.6, 0.8\}$, `reg_lambda` $\in \{1, 3, 10\}$ |
-| **LGBMRegressor** | `n_estimators` $\in \{150, 250, 400\}$, `num_leaves` $\in \{15, 31, 63\}$, `learning_rate` $\in \{0.03, 0.06, 0.1\}$, `subsample` $\in \{0.75, 0.9, 1.0\}$, `colsample_bytree` $\in \{0.4, 0.6, 0.8\}$, `min_child_samples` $\in \{5, 10, 20\}$ |
+| **`ExtraTreesRegressor`** | Extremely Randomized Trees: `n_estimators` $\in \{250, 400, 600\}$, `max_depth` $\in \{\text{None}, 14, 24\}$, `min_samples_leaf` $\in \{1, 2, 3\}$, `max_features` $\in \{\text{sqrt}, 0.25, 0.45\}$ |
+| **`RandomForestRegressor`** | Bootstrap Tree Ensemble: `n_estimators` $\in \{200, 350, 500\}$, `max_depth` $\in \{\text{None}, 12, 20, 30\}$, `min_samples_leaf` $\in \{1, 2, 4\}$, `max_features` $\in \{\text{sqrt}, 0.3, 0.5\}$ |
+| **`XGBRegressor (hist)`** | Regularized Gradient Boosting: `n_estimators` $\in \{200, 350, 500\}$, `max_depth` $\in \{3, 5, 7\}$, `learning_rate` $\in \{0.02, 0.05, 0.08\}$, `colsample_bytree` $\in \{0.3, 0.5, 0.7\}$, `reg_lambda` $\in \{2, 5, 15\}$ |
+| **`LGBMRegressor`** | Leaf-Wise Gradient Boosting: `n_estimators` $\in \{200, 350, 500\}$, `num_leaves` $\in \{15, 31, 63\}$, `learning_rate` $\in \{0.02, 0.05, 0.08\}$, `min_child_samples` $\in \{5, 10, 20\}$ |
+| **`TanimotoSVR`** | Support Vector Regression with a convex positive-definite hybrid kernel $K(x, x') = \alpha\,K_{\text{Tanimoto}}(\mathbf{f}, \mathbf{f}') + (1 - \alpha)\,K_{\text{RBF}}(\tilde{\mathbf{d}}, \tilde{\mathbf{d}}')$, tuning $C$, $\varepsilon$, $\alpha$, and $\gamma$ |
+| **`TanimotoGPR`** | Closed-form Bayesian Gaussian Process Regressor over the same hybrid Tanimoto–RBF kernel, tuning signal variance $\sigma_f^2$, observation noise $\sigma_n^2$, $\alpha$, and $\gamma$; yields posterior mean and predictive SD $\sigma_{\mathrm{GPR}}(x)$ |
+| **`StackingEnsemble`** | Positive-constrained `Ridge(positive=True)` meta-learner tuned via Scaffold-Grouped CV over out-of-fold base predictions |
 
 Each tuned configuration is evaluated on both the **Murcko Scaffold test fold** and an independent **Random $80/20$ test fold** using:
 
@@ -88,11 +98,11 @@ $$
 R^2 = 1 - \frac{\sum_{i=1}^{n}(y_i - \hat{y}_i)^2}{\sum_{i=1}^{n}(y_i - \bar{y})^2}
 $$
 
-The algorithm achieving the lowest **Murcko Scaffold RMSE** is selected as the primary predictor, and all three tuned estimators are refitted on $100\%$ of the eligible training molecules to form the persisted inference artifact.
+The algorithm achieving the lowest **Murcko Scaffold RMSE** is selected as the primary Champion predictor, and all tuned estimators are refitted on $100\%$ of eligible training molecules to form the immutable inference artifact.
 
 ---
 
-## 5. Applicability Domain & Epistemic Uncertainty
+## 5. Applicability Domain & Locally Adaptive Conformal 95% Intervals
 
 For any query molecule $\mathbf{f}_q$ at inference time:
 
@@ -104,42 +114,74 @@ For any query molecule $\mathbf{f}_q$ at inference time:
    - $0.30 \le T_{\max} < 0.55$: **Moderate Confidence** (partial scaffold overlap)
    - $T_{\max} < 0.30$: **Extrapolation Warning** (novel chemical space; verify via docking / Boltz-2 / wet-lab assay)
 
-2. **Cross-Family Ensemble Standard Deviation:**
+2. **Scaffold-OOF Locally Adaptive Conformal Calibration:**
+   Rather than relying on uncalibrated ensemble spread alone, MolBench computes **Scaffold-Grouped Out-of-Fold (OOF)** nonconformity scores normalized by out-of-fold Bayesian `TanimotoGPR` uncertainty $\sigma_{\mathrm{GPR}}^{\mathrm{oof}}(x_i)$ (Papadopoulos et al., 2011):
+
    $$
-   \sigma_{\mathrm{ens}}(s) = \sqrt{\frac{1}{3}\sum_{m \in \{\mathrm{RF}, \mathrm{XGB}, \mathrm{LGBM}\}} \left(\hat{y}_m(s) - \bar{\hat{y}}(s)\right)^2}
+   s_i = \frac{|y_i - \hat{y}_i^{\mathrm{oof}}|}{\sigma_{\mathrm{GPR}}^{\mathrm{oof}}(x_i)}, \qquad
+   q_{0.95} = \mathrm{Quantile}\!\left(\{s_i\},\, \frac{\lceil (n + 1)(1 - 0.05) \rceil}{n}\right)
    $$
+
+   At inference time, $\mathrm{CI}_{95\%}(x) = \hat{y}(x) \pm q_{0.95}\,\sigma_{\mathrm{GPR}}(x)$ yields narrow intervals for well-represented chemotypes and automatically widened intervals for structurally distant scaffolds.
+
+3. **Cross-Family Ensemble Standard Deviation:**
+   $$
+   \sigma_{\mathrm{ens}}(s) = \sqrt{\frac{1}{M}\sum_{m=1}^{M} \left(\hat{y}_m(s) - \bar{\hat{y}}(s)\right)^2}
+   $$
+   computed across all $M$ trained base families.
 
 ---
 
-## 6. In-Silico $\mathrm{IC}_{50}$ Recovery, Multi-Modal Fusion & Hill Curve Simulation
+## 6. In-Silico $\mathrm{IC}_{50}$ Recovery, Configurable Assay Environment & Raw OD QC
 
-When wet-lab enzyme assays fail (e.g., degraded or inactive enzyme batches, turbid/colored plant extracts interfering with spectrophotometric readouts) or during pre-assay screening, MolBench recovers missing $\mathrm{IC}_{50}$ estimates solely from molecular structure (`SMILES`) and any available in-silico scores (`AutoDock Vina` $\Delta G$, `Boltz-2` affinity):
+When wet-lab enzyme assays fail (e.g., degraded or inactive enzyme preparations, spectrophotometric interference from natural-product extracts) or during pre-assay planning, MolBench combines multi-modal $\mathrm{IC}_{50}$ recovery with a target-specific **Configurable Enzymatic Assay Protocol** (`AssayProtocol`, implemented in `backend/app/services/assay_simulator.py`).
 
-### 6.1 Thermodynamic Docking Conversion ($\Delta G \to \mathrm{p}K_i$)
-When an `AutoDock` / `AutoDock Vina` binding free energy $\Delta G$ ($\mathrm{kcal/mol}$) is provided, MolBench converts it to molar dissociation potency at standard temperature $T = 298.15\;\mathrm{K}$ ($R = 1.9872 \times 10^{-3}\;\mathrm{kcal\cdot mol^{-1}\cdot K^{-1}}$, $RT\ln 10 \approx 1.3643\;\mathrm{kcal/mol}$):
+### 6.1 Temperature-Dependent Gibbs & Cheng–Prusoff Competitive Conversion
+When an `AutoDock` / `AutoDock Vina` binding free energy $\Delta G$ ($\mathrm{kcal/mol}$) is provided, MolBench converts it to molar dissociation potency using the target assay's configured incubation temperature $T = T_{\mathrm{assay}}(^\circ\mathrm{C}) + 273.15\;\mathrm{K}$ (default $298.15\;\mathrm{K}$ when unspecified, $R = 1.9872 \times 10^{-3}\;\mathrm{kcal\cdot mol^{-1}\cdot K^{-1}}$):
 
 $$
-\mathrm{p}K_i = -\frac{\Delta G}{RT \ln 10} \approx -\frac{\Delta G}{1.3643}
+\mathrm{p}K_i = -\frac{\Delta G}{R T \ln 10}
 $$
 
-Under Cheng–Prusoff competitive kinetics ($[S] \ll K_m$), $\mathrm{IC}_{50} \approx K_i$, allowing direct alignment on the $\mathrm{pIC}_{50}$ axis.
+When the researcher specifies both substrate concentration $[S]$ and Michaelis–Menten constant $K_m$ in the target's `AssayProtocol`, MolBench applies the **Cheng–Prusoff equation** for competitive inhibition (Cheng & Prusoff, 1973):
+
+$$
+\mathrm{IC}_{50} = K_i \left(1 + \frac{[S]}{K_m}\right)
+\quad \Longleftrightarrow \quad
+\mathrm{pIC}_{50}^{\mathrm{dock}} = \mathrm{p}K_i - \log_{10}\!\left(1 + \frac{[S]}{K_m}\right)
+$$
+
+When $\ge 8$ paired docked + experimental $\mathrm{IC}_{50}$ measurements exist for the target, a pocket-specific regularized linear calibration ($\mathrm{pIC}_{50} = a\,\Delta G + b$) can supersede the ideal thermodynamic slope.
 
 ### 6.2 Applicability-Domain-Weighted Multi-Modal Consensus
-Rather than assigning fixed heuristic weights, MolBench adapts the relative weight of `QSAR ML` to its Tanimoto Applicability Domain ($T_{\max}$):
+Relative modality weights adapt to the query molecule's Tanimoto Applicability Domain ($T_{\max}$):
 - **High Confidence ($T_{\max} \ge 0.55$):** QSAR receives high prior weight (`0.70`) relative to docking (`0.35`).
 - **Moderate Confidence ($0.30 \le T_{\max} < 0.55$):** Balanced fusion (`0.55` vs. `0.35`).
 - **Extrapolation Warning ($T_{\max} < 0.30$):** Structural methods (`AutoDock` `0.50`, `Boltz-2` `0.65`) receive higher weight than extrapolating QSAR (`0.35`).
 
-Weights are normalized to sum to $1.0$, and a **95% Prediction Interval** ($\hat{y} \pm 1.96\,\sigma_{\mathrm{cal}}$) combines internal Random Forest tree spread, cross-family ensemble SD, inter-modality disagreement, and a domain-scaled Murcko scaffold RMSE calibration floor.
+Weights are normalized to sum to $1.0$, and conformal uncertainty propagates directly into molar $\mathrm{IC}_{50}$ 95% confidence bounds.
 
-### 6.3 Simulated Hill–Langmuir Dose–Response Curves
-For each recovered compound, MolBench simulates the expected enzyme inhibition curve across concentrations $C \in [10^{-1}, 10^{7}]\;\mathrm{nM}$ (Hill slope $n_H = 1.0$) together with shaded 95% confidence envelopes:
+### 6.3 Simulated Hill–Langmuir Dose–Response & Virtual Spectrophotometer Plate Readout
+For each recovered compound, MolBench simulates both the continuous inhibition curve (Hill slope $n_H = 1.0$) across $C \in [10^{-1}, 10^{7}]\;\mathrm{nM}$ and discrete **virtual spectrophotometer absorbance readouts** at the configured detection wavelength $\lambda$ (e.g., `405 nm` for *p*-nitrophenol released from *p*-nitrophenyl palmitate):
 
 $$
-\%\,\mathrm{Inhibition}(C) = \frac{100}{1 + \left(\dfrac{\mathrm{IC}_{50}}{C}\right)^{n_H}}
+\%\,\mathrm{Inhibition}(C) = \frac{100}{1 + \left(\dfrac{\mathrm{IC}_{50}}{C}\right)^{n_H}}, \qquad
+A_{\lambda}(C) = A_{\mathrm{blank}} + (A_{\mathrm{control}} - A_{\mathrm{blank}})\!\left(1 - \frac{\%\,\mathrm{Inhibition}(C)}{100}\right)
 $$
 
-When a reference Gold Standard inhibitor is designated (e.g., Orlistat), the **Relative Potency Ratio** $\mathrm{IC}_{50,\text{candidate}} / \mathrm{IC}_{50,\text{reference}}$ is computed across the panel.
+Conformal 95% bounds on $\mathrm{IC}_{50}$ propagate directly to expected optical density bounds $[A_{\lambda,\mathrm{low}}, A_{\lambda,\mathrm{high}}]$ at every concentration in the plate series, alongside a recommended 7-point fresh-enzyme serial dilution spanning $[0.03\times, 30\times]\,\hat{\mathrm{IC}}_{50}$. When a reference Gold Standard inhibitor is designated (e.g., Orlistat), the **Relative Potency Ratio** $\mathrm{IC}_{50,\text{candidate}} / \mathrm{IC}_{50,\text{reference}}$ is computed across the panel.
+
+### 6.4 Raw Spectrophotometer Enzyme Activity QC & Nonlinear Hill Regression
+To objectively diagnose compromised wet-lab runs before trusting experimental $\mathrm{IC}_{50}$ values, `POST /api/targets/{target_id}/assay/analyze-raw` evaluates the uninhibited catalytic window:
+
+$$
+\Delta A = A_{\mathrm{control}} - A_{\mathrm{blank}}, \qquad
+\mathrm{S/B} = \frac{A_{\mathrm{control}}}{\max(A_{\mathrm{blank}}, 10^{-4})}
+$$
+
+- **Degraded / Inactive Enzyme:** $\Delta A < 0.12\;\mathrm{AU}$ or $\mathrm{S/B} < 1.8\times$ — nonlinear fitting is blocked and the run is flagged as unsuitable for reliable $\mathrm{IC}_{50}$ extraction.
+- **Weak Signal:** $0.12 \le \Delta A < 0.25\;\mathrm{AU}$ or $1.8 \le \mathrm{S/B} < 3.0\times$ — elevated noise warning.
+- **Healthy:** $\Delta A \ge 0.25\;\mathrm{AU}$ and $\mathrm{S/B} \ge 3.0\times$ — converts raw well absorbances via $\%\,\mathrm{Inh}(C) = 100 \times (A_{\mathrm{control}} - A_{\lambda}(C)) / \Delta A$ and performs bounded nonlinear least-squares Hill fitting (`scipy.optimize.curve_fit`) to report $\mathrm{IC}_{50}$, $\mathrm{pIC}_{50}$, Hill slope $n_H$, and goodness-of-fit $R^2$.
 
 ---
 

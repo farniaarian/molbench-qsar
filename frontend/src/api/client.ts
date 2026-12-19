@@ -155,6 +155,80 @@ export interface DoseResponsePoint {
   ci_high_pct: number
 }
 
+export interface SimulatedWellReadout {
+  conc_um: number
+  conc_nm: number
+  inhibition_pct: number
+  ci_low_pct: number
+  ci_high_pct: number
+  expected_absorbance: number
+  absorbance_ci_low: number
+  absorbance_ci_high: number
+}
+
+export interface AssayProtocol {
+  id: number
+  target_id: number
+  protocol_name: string
+  substrate_name: string
+  substrate_smiles: string | null
+  substrate_conc_um: number | null
+  km_um: number | null
+  cheng_prusoff_factor: number
+  readout_type: 'spectrophotometric' | 'fluorometric' | 'luminescence' | 'lc_ms'
+  wavelength_nm: number | null
+  chromophore_product: string | null
+  buffer_name: string | null
+  buffer_ph: number | null
+  temperature_c: number
+  incubation_min: number | null
+  solvent_cosolvent: string | null
+  gold_standard_name: string | null
+  gold_standard_smiles: string | null
+  blank_absorbance: number
+  control_absorbance: number
+  default_concentrations_um: number[]
+  notes: string | null
+  updated_at: string
+}
+
+export interface AssayProtocolUpsert {
+  protocol_name: string
+  substrate_name: string
+  substrate_smiles?: string | null
+  substrate_conc_um?: number | null
+  km_um?: number | null
+  readout_type: 'spectrophotometric' | 'fluorometric' | 'luminescence' | 'lc_ms'
+  wavelength_nm?: number | null
+  chromophore_product?: string | null
+  buffer_name?: string | null
+  buffer_ph?: number | null
+  temperature_c: number
+  incubation_min?: number | null
+  solvent_cosolvent?: string | null
+  gold_standard_name?: string | null
+  gold_standard_smiles?: string | null
+  blank_absorbance: number
+  control_absorbance: number
+  default_concentrations_um: number[]
+  notes?: string | null
+}
+
+export interface RawAssayAnalyzeResponse {
+  enzyme_health_status: 'Healthy' | 'Weak Signal' | 'Degraded / Inactive Enzyme'
+  enzyme_health_message: string
+  net_control_signal_au: number
+  signal_to_background: number
+  computed_points: Array<{ conc_um: number; absorbance: number; inhibition_pct: number }>
+  fitted_ic50_um: number | null
+  fitted_ic50_nm: number | null
+  fitted_pic50: number | null
+  fitted_hill_slope: number | null
+  fit_r2: number | null
+  fit_converged: boolean
+  fit_note: string
+}
+
 export interface IC50EstimateResult {
   compound_name: string | null
   input_smiles: string
@@ -181,12 +255,16 @@ export interface IC50EstimateResult {
   descriptors: Descriptors
   structure_svg: string
   dose_response_curve: DoseResponsePoint[]
+  assay_readout_table: SimulatedWellReadout[]
+  recommended_dilution_um: number[]
 }
 
 export interface IC50PanelEstimateResponse {
   model_version: string
   model_algorithm: string
   reference_compound: string | null
+  assay_protocol: AssayProtocol | null
+  cheng_prusoff_factor: number
   results: IC50EstimateResult[]
 }
 
@@ -376,6 +454,33 @@ export const api = {
       body: form,
     })
   },
+
+  // Assay Environment & Raw Spectrophotometer QC
+  getAssayProtocol: (targetId: number) =>
+    request<AssayProtocol | null>(`/api/targets/${targetId}/assay-protocol`),
+  saveAssayProtocol: (targetId: number, payload: AssayProtocolUpsert) =>
+    request<AssayProtocol>(`/api/targets/${targetId}/assay-protocol`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteAssayProtocol: (targetId: number) =>
+    request<void>(`/api/targets/${targetId}/assay-protocol`, { method: 'DELETE' }),
+  analyzeRawAssay: (
+    targetId: number,
+    payload: {
+      compound_name?: string | null
+      blank_absorbance: number
+      control_absorbance: number
+      wavelength_nm?: number | null
+      points: Array<{ conc_um: number; absorbance: number }>
+    },
+  ) =>
+    request<RawAssayAnalyzeResponse>(`/api/targets/${targetId}/assay/analyze-raw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 
   // Real-time Prediction & PubChem
   predict: (targetId: number, smiles: string, compoundName?: string) =>
