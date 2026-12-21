@@ -30,8 +30,8 @@ Potency classification tiers reported in the UI follow medicinal chemistry conve
 - **Moderate Potency:** $5.5 \le \mathrm{pIC}_{50} < 7.0$ ($100\;\mathrm{nM} < \mathrm{IC}_{50} \le 3.16\;\mu\mathrm{M}$)
 - **Low Potency:** $\mathrm{pIC}_{50} < 5.5$ ($\mathrm{IC}_{50} > 3.16\;\mu\mathrm{M}$)
 
-### 1.3 Canonicalization & Replicate Aggregation
-Every input SMILES $s$ is parsed by RDKit and canonicalized to its isomeric canonical representation $\tilde{s} = \mathrm{Canon}(s)$. When multiple measurements share $\tilde{s}$ for the same biological target:
+### 1.3 RDKit Standardization, Structural Alerts & Replicate Aggregation
+Every input SMILES $s$ undergoes RDKit chemical standardization (`rdMolStandardize.Cleanup`, largest-fragment salt/solvent stripping via `LargestFragmentChooser`, and charge neutralization via `Uncharger`) before canonical isomeric SMILES $\tilde{s} = \mathrm{Canon}(s)$ and `InChIKey` generation. Each standardized molecule is also screened against RDKit **`PAINS` (A+B+C)** and **`Brenk`** structural alert catalogs to flag potential optical or reactive assay-interference liabilities (e.g., Michael acceptors or catechols in colorimetric assays). When multiple measurements share $\tilde{s}$ for the same biological target:
 
 1. If verified researcher wet-lab measurements exist for $\tilde{s}$, those measurements take precedence over historical database replicates.
 2. Replicate $\mathrm{pIC}_{50}$ values are aggregated using the **median** (corresponding to the robust geometric-median $\mathrm{IC}_{50}$), minimizing sensitivity to single-lab transcription outliers.
@@ -171,17 +171,20 @@ $$
 
 Conformal 95% bounds on $\mathrm{IC}_{50}$ propagate directly to expected optical density bounds $[A_{\lambda,\mathrm{low}}, A_{\lambda,\mathrm{high}}]$ at every concentration in the plate series, alongside a recommended 7-point fresh-enzyme serial dilution spanning $[0.03\times, 30\times]\,\hat{\mathrm{IC}}_{50}$. When a reference Gold Standard inhibitor is designated (e.g., Orlistat), the **Relative Potency Ratio** $\mathrm{IC}_{50,\text{candidate}} / \mathrm{IC}_{50,\text{reference}}$ is computed across the panel.
 
-### 6.4 Raw Spectrophotometer Enzyme Activity QC & Nonlinear Hill Regression
-To objectively diagnose compromised wet-lab runs before trusting experimental $\mathrm{IC}_{50}$ values, `POST /api/targets/{target_id}/assay/analyze-raw` evaluates the uninhibited catalytic window:
+### 6.4 Dynamic $N \times M$ Microplate Kinetics Simulator & Multi-Well Raw OD QC ($Z'$-Factor)
+In addition to single-curve recovery, `POST /api/targets/{target_id}/assay/simulate-plate` simulates a full interactive $N \times M$ spectrophotometer microplate (e.g., 6 or 8 inhibitor concentrations × 4 replicates or 4 kinetic time points = 32 sample absorbances) driven by the active QSAR model's reference $\mathrm{IC}_{50}$, real **Michaelis–Menten substrate saturation** ($[S]/(K_m + [S])$), **Cheng–Prusoff competitive/mixed/non-competitive inhibition scaling**, enzyme concentration/health scaling (`% active enzyme`), thermal activity scaling, and Beer–Lambert exponential product accumulation.
+
+To objectively diagnose compromised wet-lab runs or fit real multi-well plates (e.g., 32 raw ODs across 8 concentrations × 4 replicates), `POST /api/targets/{target_id}/assay/analyze-raw` evaluates the uninhibited catalytic window and Zhang's **$Z'$-factor** (Zhang et al., 1999):
 
 $$
-\Delta A = A_{\mathrm{control}} - A_{\mathrm{blank}}, \qquad
-\mathrm{S/B} = \frac{A_{\mathrm{control}}}{\max(A_{\mathrm{blank}}, 10^{-4})}
+\Delta A = \mu_{\mathrm{control}} - \mu_{\mathrm{blank}}, \qquad
+\mathrm{S/B} = \frac{\mu_{\mathrm{control}}}{\max(\mu_{\mathrm{blank}}, 10^{-4})}, \qquad
+Z' = 1 - \frac{3(\sigma_{\mathrm{control}} + \sigma_{\mathrm{blank}})}{|\mu_{\mathrm{control}} - \mu_{\mathrm{blank}}|}
 $$
 
-- **Degraded / Inactive Enzyme:** $\Delta A < 0.12\;\mathrm{AU}$ or $\mathrm{S/B} < 1.8\times$ — nonlinear fitting is blocked and the run is flagged as unsuitable for reliable $\mathrm{IC}_{50}$ extraction.
-- **Weak Signal:** $0.12 \le \Delta A < 0.25\;\mathrm{AU}$ or $1.8 \le \mathrm{S/B} < 3.0\times$ — elevated noise warning.
-- **Healthy:** $\Delta A \ge 0.25\;\mathrm{AU}$ and $\mathrm{S/B} \ge 3.0\times$ — converts raw well absorbances via $\%\,\mathrm{Inh}(C) = 100 \times (A_{\mathrm{control}} - A_{\lambda}(C)) / \Delta A$ and performs bounded nonlinear least-squares Hill fitting (`scipy.optimize.curve_fit`) to report $\mathrm{IC}_{50}$, $\mathrm{pIC}_{50}$, Hill slope $n_H$, and goodness-of-fit $R^2$.
+- **Degraded / Inactive Enzyme:** $\Delta A < 0.12\;\mathrm{AU}$, $\mathrm{S/B} < 1.8\times$, or $Z' < 0$ — nonlinear fitting is blocked and the run is flagged as unsuitable for reliable $\mathrm{IC}_{50}$ extraction.
+- **Weak Signal:** $0.12 \le \Delta A < 0.25\;\mathrm{AU}$, $1.8 \le \mathrm{S/B} < 3.0\times$, or $0 \le Z' < 0.50$ — marginal assay quality warning.
+- **Healthy ($Z' \ge 0.50$):** converts raw multi-replicate absorbances via $\%\,\mathrm{Inh}(C) = 100 \times (\mu_{\mathrm{control}} - A_{\lambda}(C)) / \Delta A$ and performs bounded nonlinear least-squares Hill fitting (`scipy.optimize.curve_fit`) in $\log_{10}(\mathrm{IC}_{50})$ space to report $\mathrm{IC}_{50}$ with Jacobian **95% CI**, $\mathrm{pIC}_{50}$, Hill slope $n_H$, and goodness-of-fit $R^2$ alongside active ML predictions.
 
 ---
 

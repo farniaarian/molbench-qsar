@@ -79,7 +79,7 @@ At inference time, $\mathrm{CI}_{95\%}(x) = \hat{y}(x) \pm q_{0.95}\,\sigma_{\ma
 When wet-lab $\mathrm{IC}_{50}$ measurements are unavailable or compromised, Tab 1 couples multi-modal recovery (`QSAR ML` + optional **AutoDock Vina** and **Boltz-2**) with a per-target **Configurable Assay Protocol** (`AssayProtocol`):
 - **Temperature-Dependent Gibbs & Cheng–Prusoff Conversion:** Converts `AutoDock` $\Delta G$ at the configured assay temperature $T$ and applies competitive shift $\mathrm{pIC}_{50} = -\Delta G / (RT\ln 10) - \log_{10}(1 + [S]/K_m)$ whenever substrate concentration $[S]$ and $K_m$ are specified (Cheng & Prusoff, 1973).
 - **Virtual Spectrophotometer Plate Readout & Dilution Planning:** Simulates continuous **Hill–Langmuir dose–response curves** ($\%\,\mathrm{Inhibition}(C) = 100 / [1 + (\mathrm{IC}_{50}/C)^{n_H}]$), expected optical densities $A_\lambda(C)$ at the assay detection wavelength $\lambda$ (e.g., `405 nm` for *p*-nitrophenol from `pNPP`) with 95% confidence bounds, and a 7-point fresh-enzyme serial dilution series.
-- **Raw Spectrophotometer Enzyme Activity QC:** Evaluates uninhibited catalytic window ($\Delta A = A_{\mathrm{control}} - A_{\mathrm{blank}}$ and $\mathrm{S/B}$) to flag degraded/inactive enzyme runs ($\Delta A < 0.12\;\mathrm{AU}$ or $\mathrm{S/B} < 1.8\times$) and performs bounded nonlinear Hill regression (`scipy.optimize.curve_fit`) on healthy assays.
+- **Dynamic $N \times M$ Microplate Kinetics Lab & Raw OD QC ($Z'$-Factor):** Supports interactive multi-concentration plates (e.g., 6 or 8 inhibitor concentrations × 4 replicates or kinetic time points = 32 live `OD @ λ nm` readings) responding dynamically to enzyme concentration/activity (`0–100%`), substrate `[S]`, `$K_m$`, inhibition mechanism, and temperature, paired with a multi-well raw OD matrix fitter ($\Delta A$, $\mathrm{S/B}$, Zhang's $Z'$-factor, nonlinear Hill $\mathrm{IC}_{50}$ ± 95% CI) and RDKit `PAINS`/`Brenk` assay-interference alerts.
 
 ---
 
@@ -135,7 +135,7 @@ cp .env.example .env
 mkdir -p data && chown -R 1000:1000 data
 docker compose up -d --build
 
-# Backend test suite (12 unit & end-to-end integration tests)
+# Backend test suite (13 unit & end-to-end integration tests)
 cd backend && .venv/bin/pytest -v
 ```
 

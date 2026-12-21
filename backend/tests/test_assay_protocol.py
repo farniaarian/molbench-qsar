@@ -149,3 +149,116 @@ def test_assay_protocol_api_and_panel_integration(client):
     # Confirm Cheng-Prusoff applied in AutoDock modality note
     dock_mod = next(m for m in pdata["results"][0]["modalities"] if m["method"] == "AutoDock Vina")
     assert "Cheng-Prusoff" in dock_mod["note"]
+
+    # Confirm RDKit PAINS/Brenk alerts & InChIKey are present in descriptors
+    desc = pdata["results"][0]["descriptors"]
+    assert len(desc["inchikey"]) == 27
+
+    # Test Dynamic 8-concentration × 4-replicate = 32-absorbance plate simulation for Ethyl cinnamate
+    sim_8x4 = client.post(
+        f"/api/targets/{tid}/assay/simulate-plate",
+        json={
+            "compound_name": "Ethyl cinnamate",
+            "smiles": "CCOC(=O)/C=C/c1ccccc1",
+            "concentrations_um": [1.0, 5.0, 15.0, 50.0, 150.0, 300.0, 600.0, 1200.0],
+            "plate_mode": "replicates",
+            "replicates": 4,
+            "enzyme_concentration_factor": 1.0,
+            "enzyme_activity_pct": 100.0,
+            "substrate_conc_um": 500.0,
+            "km_um": 250.0,
+            "inhibition_mode": "competitive",
+            "incubation_min": 30.0,
+            "noise_cv_pct": 1.5,
+        },
+    )
+    assert sim_8x4.status_code == 200
+    sdata = sim_8x4.json()
+    assert sdata["total_sample_absorbances"] == 32
+    assert len(sdata["rows"]) == 8
+    assert all(len(r["absorbances"]) == 4 for r in sdata["rows"])
+    assert sdata["enzyme_health_status"] == "Healthy"
+    assert sdata["z_prime_factor"] is not None and sdata["z_prime_factor"] >= 0.5
+    assert sdata["wavelength_nm"] == 405
+
+    # Changing [S] upward in competitive mode increases dynamic apparent IC50 (Cheng-Prusoff shift)
+    sim_high_s = client.post(
+        f"/api/targets/{tid}/assay/simulate-plate",
+        json={
+            "compound_name": "Ethyl cinnamate",
+            "smiles": "CCOC(=O)/C=C/c1ccccc1",
+            "concentrations_um": [1.0, 10.0, 50.0, 150.0, 500.0, 1500.0],
+            "plate_mode": "replicates",
+            "replicates": 4,
+            "substrate_conc_um": 1500.0,
+            "km_um": 250.0,
+            "inhibition_mode": "competitive",
+        },
+    ).json()
+    assert sim_high_s["total_sample_absorbances"] == 24
+    assert sim_high_s["dynamic_apparent_ic50_um"] > sdata["dynamic_apparent_ic50_um"]
+
+    # Dropping enzyme catalytic health to 8% triggers Degraded / Inactive Enzyme diagnostic
+    sim_bad_enz = client.post(
+        f"/api/targets/{tid}/assay/simulate-plate",
+        json={
+            "compound_name": "Ethyl cinnamate",
+            "smiles": "CCOC(=O)/C=C/c1ccccc1",
+            "concentrations_um": [1.0, 5.0, 15.0, 50.0, 150.0, 300.0, 600.0, 1200.0],
+            "enzyme_activity_pct": 8.0,
+        },
+    ).json()
+    assert sim_bad_enz["enzyme_health_status"] == "Degraded / Inactive Enzyme"
+    assert sim_bad_enz["net_control_signal_au"] < 0.12
+
+    # Kinetic time-course mode: 8 concentrations × 4 time points = 32 kinetic absorbances
+    sim_kin = client.post(
+        f"/api/targets/{tid}/assay/simulate-plate",
+        json={
+            "compound_name": "Ethyl cinnamate",
+            "smiles": "CCOC(=O)/C=C/c1ccccc1",
+            "concentrations_um": [1.0, 5.0, 15.0, 50.0, 150.0, 300.0, 600.0, 1200.0],
+            "plate_mode": "time_course",
+            "time_points_min": [5.0, 10.0, 20.0, 30.0],
+            "noise_cv_pct": 0.0,
+        },
+    ).json()
+    assert sim_kin["total_sample_absorbances"] == 32
+    assert sim_kin["column_labels"] == ["5 min", "10 min", "20 min", "30 min"]
+    # At lowest concentration, OD increases over time as pNP accumulates
+    first_row = sim_kin["rows"][0]["absorbances"]
+    assert first_row[0] < first_row[-1]
+
+    # Round-trip: feed the simulated 32 absorbances back into Raw OD Analyzer with SMILES comparison
+    raw_resp = client.post(
+        f"/api/targets/{tid}/assay/analyze-raw",
+        json={
+            "compound_name": "Ethyl cinnamate",
+            "smiles": "CCOC(=O)/C=C/c1ccccc1",
+            "blank_absorbance": sdata["blank_mean_au"],
+            "control_absorbance": sdata["control_mean_au"],
+            "blank_replicates": sdata["blank_absorbances"],
+            "control_replicates": sdata["control_absorbances"],
+            "points": [{"conc_um": r["conc_um"], "absorbances": r["absorbances"]} for r in sdata["rows"]],
+        },
+    )
+    assert raw_resp.status_code == 200
+    rdata = raw_resp.json()
+    assert rdata["total_readings"] == 32
+    assert rdata["z_prime_factor"] is not None and rdata["z_prime_factor"] >= 0.5
+    assert rdata["ml_predicted_ic50_um"] is not None
+
+
+def test_rdkit_standardization_and_structural_alerts():
+    from app.services.chemistry import canonicalize_smiles, compute_descriptors, parse_mol
+
+    # Salt stripping + charge neutralization: sodium cinnamate -> neutral cinnamic acid
+    salt_canon = canonicalize_smiles("[Na+].[O-]C(=O)/C=C/c1ccccc1")
+    acid_canon = canonicalize_smiles("OC(=O)/C=C/c1ccccc1")
+    assert salt_canon == acid_canon
+
+    # Cinnamaldehyde (alpha,beta-unsaturated aldehyde) triggers Brenk Michael-acceptor alert
+    cinn_desc = compute_descriptors(parse_mol("O=C/C=C/c1ccccc1")).to_dict()
+    assert cinn_desc["has_assay_interference"] is True
+    assert len(cinn_desc["brenk_alerts"]) > 0
+    assert len(cinn_desc["inchikey"]) == 27

@@ -21,6 +21,7 @@ from app.models import AssayProtocol, Measurement, ModelRun
 from app.services.assay_simulator import (
     compute_cheng_prusoff_factor,
     recommend_dilution_series_um,
+    serialize_assay_protocol,
     simulate_spectrophotometer_wells,
 )
 from app.services.boltz import convert_boltz_affinity
@@ -413,11 +414,7 @@ def estimate_ic50_panel(
         else 1.0
     )
 
-    proto_out = None
-    if proto is not None:
-        from app.routers.assay_router import _serialize_protocol
-
-        proto_out = _serialize_protocol(proto).model_dump()
+    proto_out = serialize_assay_protocol(proto).model_dump() if proto is not None else None
 
     return {
         "model_version": active_run.version_tag,

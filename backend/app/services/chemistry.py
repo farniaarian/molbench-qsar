@@ -8,11 +8,24 @@ from typing import Optional
 
 import numpy as np
 from rdkit import Chem, DataStructs, RDLogger
-from rdkit.Chem import Descriptors, MACCSkeys, QED, rdFingerprintGenerator
+from rdkit.Chem import Descriptors, FilterCatalog, MACCSkeys, QED, rdFingerprintGenerator
 from rdkit.Chem.Draw import rdMolDraw2D
+from rdkit.Chem.MolStandardize import rdMolStandardize
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 RDLogger.DisableLog("rdApp.*")
+
+# Cached RDKit standardization & medicinal chemistry structural alert catalogs (PAINS + Brenk)
+_LARGEST_FRAGMENT = rdMolStandardize.LargestFragmentChooser()
+_UNCHARGER = rdMolStandardize.Uncharger()
+
+_PAINS_PARAMS = FilterCatalog.FilterCatalogParams()
+_PAINS_PARAMS.AddCatalog(FilterCatalog.FilterCatalogParams.FilterCatalogs.PAINS)
+_PAINS_CATALOG = FilterCatalog.FilterCatalog(_PAINS_PARAMS)
+
+_BRENK_PARAMS = FilterCatalog.FilterCatalogParams()
+_BRENK_PARAMS.AddCatalog(FilterCatalog.FilterCatalogParams.FilterCatalogs.BRENK)
+_BRENK_CATALOG = FilterCatalog.FilterCatalog(_BRENK_PARAMS)
 
 MORGAN_RADIUS = 2
 MORGAN_NBITS = 2048
@@ -69,6 +82,9 @@ class MoleculeDescriptors:
     num_aliphatic_rings: int = 0
     heavy_atom_count: int = 0
     mol_mr: float = 0.0
+    inchikey: str = ""
+    pains_alerts: tuple[str, ...] = ()
+    brenk_alerts: tuple[str, ...] = ()
 
     def to_feature_array(self, schema: str = FEATURE_SCHEMA_V2) -> np.ndarray:
         if schema == FEATURE_SCHEMA_V1:
@@ -113,11 +129,38 @@ class MoleculeDescriptors:
             "qed": round(self.qed, 3),
             "lipinski_violations": self.lipinski_violations,
             "lipinski_pass": self.lipinski_pass,
+            "fraction_csp3": round(self.fraction_csp3, 3),
+            "num_aromatic_rings": self.num_aromatic_rings,
+            "heavy_atom_count": self.heavy_atom_count,
+            "mol_mr": round(self.mol_mr, 2),
+            "inchikey": self.inchikey,
+            "pains_alerts": list(self.pains_alerts),
+            "brenk_alerts": list(self.brenk_alerts),
+            "has_assay_interference": bool(self.pains_alerts or self.brenk_alerts),
         }
 
 
-def parse_mol(smiles: str) -> Chem.Mol:
-    """Parse a SMILES string into an RDKit Mol or raise InvalidSmilesError."""
+def standardize_mol(mol: Chem.Mol) -> Chem.Mol:
+    """Standardize an RDKit molecule (cleanup, salt/solvent stripping, charge neutralization)."""
+    try:
+        cleaned = rdMolStandardize.Cleanup(mol)
+        parent = _LARGEST_FRAGMENT.choose(cleaned)
+        uncharged = _UNCHARGER.uncharge(parent)
+        Chem.SanitizeMol(uncharged)
+        return uncharged
+    except Exception:
+        return mol
+
+
+def screen_structural_alerts(mol: Chem.Mol) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Screen molecule against RDKit PAINS (A+B+C) and Brenk medicinal chemistry alert catalogs."""
+    pains = tuple(sorted({entry.GetDescription() for entry in _PAINS_CATALOG.GetMatches(mol)}))
+    brenk = tuple(sorted({entry.GetDescription() for entry in _BRENK_CATALOG.GetMatches(mol)}))
+    return pains, brenk
+
+
+def parse_mol(smiles: str, *, standardize: bool = True) -> Chem.Mol:
+    """Parse a SMILES string into a standardized RDKit Mol or raise InvalidSmilesError."""
     if not smiles or not isinstance(smiles, str):
         raise InvalidSmilesError("SMILES string must be non-empty.")
     cleaned = smiles.strip()
@@ -126,12 +169,12 @@ def parse_mol(smiles: str) -> Chem.Mol:
     mol = Chem.MolFromSmiles(cleaned)
     if mol is None:
         raise InvalidSmilesError(f"Invalid SMILES structure: {cleaned[:80]}")
-    return mol
+    return standardize_mol(mol) if standardize else mol
 
 
 def canonicalize_smiles(smiles: str) -> str:
-    """Return canonical isomeric SMILES for a valid SMILES input."""
-    mol = parse_mol(smiles)
+    """Return standardized canonical isomeric SMILES for a valid SMILES input."""
+    mol = parse_mol(smiles, standardize=True)
     return Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True)
 
 
@@ -174,6 +217,12 @@ def compute_descriptors(mol: Chem.Mol) -> MoleculeDescriptors:
     mol_mr = float(Descriptors.MolMR(mol))
 
     violations = int(mol_wt > 500.0) + int(logp > 5.0) + int(hbd > 5) + int(hba > 10)
+    try:
+        inchikey = str(Chem.MolToInchiKey(mol))
+    except Exception:
+        inchikey = ""
+    pains_alerts, brenk_alerts = screen_structural_alerts(mol)
+
     return MoleculeDescriptors(
         mol_wt=mol_wt,
         logp=logp,
@@ -189,6 +238,9 @@ def compute_descriptors(mol: Chem.Mol) -> MoleculeDescriptors:
         num_aliphatic_rings=aliph_rings,
         heavy_atom_count=heavy_atoms,
         mol_mr=mol_mr,
+        inchikey=inchikey,
+        pains_alerts=pains_alerts,
+        brenk_alerts=brenk_alerts,
     )
 
 
@@ -278,13 +330,14 @@ def compute_applicability_domain(
 
 
 def render_molecule_svg(smiles: str, width: int = 360, height: int = 230) -> str:
-    """Render a clean, transparent 2D molecular structure SVG using RDKit."""
+    """Render a clean ACS-style 2D molecular structure SVG using RDKit."""
     mol = parse_mol(smiles)
     drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
     opts = drawer.drawOptions()
-    opts.clearBackground = False
+    opts.clearBackground = True
     opts.bondLineWidth = 1.8
     opts.padding = 0.08
+    opts.addStereoAnnotation = True
     rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
     drawer.FinishDrawing()
     return drawer.GetDrawingText()

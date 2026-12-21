@@ -20,6 +20,7 @@ import {
 } from '../api/client'
 import { AssayEnvironmentPanel } from '../components/AssayEnvironmentPanel'
 import { DoseResponseChart, formatConc } from '../components/DoseResponseChart'
+import { DynamicMicroplateLab } from '../components/DynamicMicroplateLab'
 
 interface IC50EstimatorPageProps {
   target: TargetSummary
@@ -302,6 +303,13 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
         target={target}
         onLoadGoldStandard={handleAddGoldStandard}
         onProtocolChanged={setActiveProtocol}
+      />
+
+      {/* Interactive Dynamic Microplate Kinetics Lab (6/8 Conc x Enzyme x Substrate -> 32 ODs & IC50) */}
+      <DynamicMicroplateLab
+        target={target}
+        protocol={activeProtocol}
+        candidateCompounds={panel.map((p) => ({ compound_name: p.compound_name, smiles: p.smiles }))}
       />
 
       {/* Multi-Compound Panel Input Builder */}
@@ -650,10 +658,17 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
                   </div>
 
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-12">
-                    <div
-                      className="flex min-h-[150px] items-center justify-center rounded-lg border border-[#ECEEE9] bg-[#FAFAF8] p-2 sm:col-span-5"
-                      dangerouslySetInnerHTML={{ __html: r.structure_svg }}
-                    />
+                    <div className="flex flex-col items-center justify-center rounded-lg border border-[#ECEEE9] bg-white p-2 sm:col-span-5">
+                      <div
+                        className="flex min-h-[140px] w-full items-center justify-center"
+                        dangerouslySetInnerHTML={{ __html: r.structure_svg }}
+                      />
+                      {r.descriptors.inchikey && (
+                        <span className="mt-1 truncate font-mono text-[9px] text-[#6B7280]" title={r.descriptors.inchikey}>
+                          InChIKey: {r.descriptors.inchikey}
+                        </span>
+                      )}
+                    </div>
                     <div className="space-y-2 sm:col-span-7">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A636E]">
                         Modality Breakdown &amp; Learned Calibration
@@ -661,6 +676,12 @@ export function IC50EstimatorPage({ target, onSwitchToLab }: IC50EstimatorPagePr
                       <div className="rounded-md border border-[#CBE7DF] bg-[#F5FBF9] px-2 py-1.5 text-[10px] text-[#0B5D48]">
                         {r.ci_method}
                       </div>
+                      {r.descriptors.has_assay_interference && (
+                        <div className="rounded-md border border-[#E5C994] bg-[#FDF8EC] px-2 py-1 text-[10px] text-[#7C4706]">
+                          <strong>PAINS/Brenk Alert:</strong>{' '}
+                          {[...(r.descriptors.pains_alerts ?? []), ...(r.descriptors.brenk_alerts ?? [])].join(', ')}
+                        </div>
+                      )}
                       {r.modalities.map((m) => (
                         <div key={m.method} className="rounded-md border border-[#EAECE7] bg-[#FAFAF8] p-2 text-[11px]">
                           <div className="flex items-center justify-between font-medium text-[#14171A]">

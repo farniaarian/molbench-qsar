@@ -162,6 +162,14 @@ class DescriptorsOut(BaseModel):
     qed: float
     lipinski_violations: int
     lipinski_pass: bool
+    fraction_csp3: float = 0.0
+    num_aromatic_rings: int = 0
+    heavy_atom_count: int = 0
+    mol_mr: float = 0.0
+    inchikey: str = ""
+    pains_alerts: list[str] = Field(default_factory=list)
+    brenk_alerts: list[str] = Field(default_factory=list)
+    has_assay_interference: bool = False
 
 
 class PredictRequest(BaseModel):
@@ -302,13 +310,27 @@ class AssayProtocolOut(BaseModel):
 
 class RawAbsorbancePoint(BaseModel):
     conc_um: float = Field(..., gt=0.0, lt=1e8)
-    absorbance: float = Field(..., ge=0.0, le=5.0)
+    absorbance: Optional[float] = Field(default=None, ge=0.0, le=5.0)
+    absorbances: Optional[list[float]] = Field(default=None, min_length=1, max_length=12)
+
+    @field_validator("absorbances")
+    @classmethod
+    def validate_replicates(cls, values: Optional[list[float]]) -> Optional[list[float]]:
+        if values is None:
+            return None
+        for v in values:
+            if v < 0.0 or v > 5.0:
+                raise ValueError("Each raw absorbance value must be between 0.0 and 5.0 AU.")
+        return values
 
 
 class RawAssayAnalyzeRequest(BaseModel):
     compound_name: Optional[str] = Field(default=None, max_length=200)
+    smiles: Optional[str] = Field(default=None, max_length=1000)
     blank_absorbance: float = Field(..., ge=0.0, le=5.0)
     control_absorbance: float = Field(..., ge=0.0, le=5.0)
+    blank_replicates: Optional[list[float]] = Field(default=None, max_length=12)
+    control_replicates: Optional[list[float]] = Field(default=None, max_length=12)
     wavelength_nm: Optional[int] = Field(default=None, ge=190, le=1200)
     points: list[RawAbsorbancePoint] = Field(..., min_length=1, max_length=40)
 
@@ -316,7 +338,11 @@ class RawAssayAnalyzeRequest(BaseModel):
 class ComputedAbsorbancePointOut(BaseModel):
     conc_um: float
     absorbance: float
+    absorbance_sd: Optional[float] = None
+    n_replicates: int = 1
+    raw_absorbances: list[float] = Field(default_factory=list)
     inhibition_pct: float
+    inhibition_sd: Optional[float] = None
 
 
 class RawAssayAnalyzeResponse(BaseModel):
@@ -324,14 +350,96 @@ class RawAssayAnalyzeResponse(BaseModel):
     enzyme_health_message: str
     net_control_signal_au: float
     signal_to_background: float
+    z_prime_factor: Optional[float] = None
+    z_prime_grade: Optional[str] = None
+    total_readings: int = 0
     computed_points: list[ComputedAbsorbancePointOut]
     fitted_ic50_um: Optional[float] = None
     fitted_ic50_nm: Optional[float] = None
+    fitted_ic50_ci_low_um: Optional[float] = None
+    fitted_ic50_ci_high_um: Optional[float] = None
     fitted_pic50: Optional[float] = None
     fitted_hill_slope: Optional[float] = None
     fit_r2: Optional[float] = None
     fit_converged: bool
     fit_note: str
+    ml_predicted_ic50_um: Optional[float] = None
+    ml_model_version: Optional[str] = None
+
+
+class DynamicPlateSimulateRequest(BaseModel):
+    smiles: str = Field(..., min_length=1, max_length=1000)
+    compound_name: Optional[str] = Field(default=None, max_length=200)
+    concentrations_um: list[float] = Field(
+        default_factory=lambda: [1.0, 5.0, 15.0, 50.0, 150.0, 300.0, 600.0, 1200.0],
+        min_length=2,
+        max_length=16,
+    )
+    plate_mode: Literal["replicates", "time_course"] = "replicates"
+    replicates: int = Field(default=4, ge=1, le=8)
+    time_points_min: list[float] = Field(
+        default_factory=lambda: [5.0, 10.0, 20.0, 30.0],
+        min_length=1,
+        max_length=8,
+    )
+    enzyme_concentration_factor: float = Field(default=1.0, ge=0.05, le=5.0)
+    enzyme_activity_pct: float = Field(default=100.0, ge=0.0, le=100.0)
+    substrate_conc_um: float = Field(default=500.0, gt=0.0, lt=1e7)
+    km_um: float = Field(default=250.0, gt=0.0, lt=1e7)
+    inhibition_mode: Literal["competitive", "non_competitive", "mixed"] = "competitive"
+    incubation_min: float = Field(default=30.0, gt=0.0, le=240.0)
+    temperature_c: float = Field(default=37.0, ge=4.0, le=80.0)
+    hill_slope: float = Field(default=1.0, ge=0.25, le=4.0)
+    noise_cv_pct: float = Field(default=2.0, ge=0.0, le=15.0)
+    random_seed: int = Field(default=42, ge=0, le=999999)
+    autodock_affinity_kcal: Optional[float] = Field(default=None, ge=-30.0, le=5.0)
+    boltz_affinity_pred_value: Optional[float] = Field(default=None, ge=-10.0, le=10.0)
+
+
+class DynamicPlateRowOut(BaseModel):
+    row_label: str
+    conc_um: float
+    absorbances: list[float]
+    mean_absorbance: float
+    sd_absorbance: float
+    inhibition_pct: float
+    expected_inhibition_pct: float
+    initial_velocity_au_per_min: Optional[float] = None
+
+
+class DynamicPlateSimulateResponse(BaseModel):
+    compound_name: Optional[str]
+    canonical_smiles: str
+    substrate_name: str
+    wavelength_nm: int
+    plate_mode: Literal["replicates", "time_course"]
+    column_labels: list[str]
+    total_sample_absorbances: int
+    blank_absorbances: list[float]
+    control_absorbances: list[float]
+    blank_mean_au: float
+    control_mean_au: float
+    net_control_signal_au: float
+    signal_to_background: float
+    z_prime_factor: Optional[float] = None
+    enzyme_health_status: Literal["Healthy", "Weak Signal", "Degraded / Inactive Enzyme"]
+    enzyme_health_message: str
+    inhibition_mode: str
+    cheng_prusoff_factor: float
+    michaelis_saturation_pct: float
+    ml_model_version: str
+    ml_model_algorithm: str
+    ml_reference_ic50_um: float
+    dynamic_apparent_ic50_um: float
+    dynamic_apparent_ic50_nm: float
+    ci95_ic50_low_um: float
+    ci95_ic50_high_um: float
+    fitted_ic50_from_plate_um: Optional[float] = None
+    fitted_plate_r2: Optional[float] = None
+    max_tanimoto_similarity: float
+    domain_status: str
+    descriptors: DescriptorsOut
+    rows: list[DynamicPlateRowOut]
 
 
 class IC50EstimateOut(BaseModel):

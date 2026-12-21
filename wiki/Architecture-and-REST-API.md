@@ -134,7 +134,8 @@ Interactive OpenAPI/Swagger documentation is available at `/docs`.
 | `GET` | `/api/targets/{target_id}/assay-protocol` | Fetch the active enzymatic assay protocol (substrate, $[S]$, $K_m$, $\lambda\;\mathrm{nm}$, buffer, temperature, Gold Standard, baseline OD) |
 | `PUT` | `/api/targets/{target_id}/assay-protocol` | Create or update the target's enzymatic assay protocol with RDKit SMILES canonicalization and Cheng–Prusoff factor computation |
 | `DELETE` | `/api/targets/{target_id}/assay-protocol` | Remove the configured assay protocol for the target |
-| `POST` | `/api/targets/{target_id}/assay/analyze-raw` | Evaluate raw spectrophotometer `OD` readings for enzyme activity QC ($\Delta A$, $\mathrm{S/B}$) and fit nonlinear Hill $\mathrm{IC}_{50}$ when healthy |
+| `POST` | `/api/targets/{target_id}/assay/simulate-plate` | Dynamically simulate an $N \times M$ spectrophotometer microplate (e.g., 6 or 8 concentrations × 4 replicates or kinetic time points = 32 ODs) via active QSAR ML + Michaelis–Menten / Cheng–Prusoff kinetics |
+| `POST` | `/api/targets/{target_id}/assay/analyze-raw` | Evaluate single-well or multi-replicate raw spectrophotometer `OD` matrices (e.g., 32 ODs) for enzyme QC ($\Delta A$, $\mathrm{S/B}$, $Z'$-factor), fit nonlinear Hill $\mathrm{IC}_{50}$ with 95% CI, and compare with active ML |
 
 ### Real-Time QSAR Inference & In-Silico IC50 Recovery
 | Method | Endpoint | Description |

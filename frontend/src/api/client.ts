@@ -99,6 +99,14 @@ export interface Descriptors {
   qed: number
   lipinski_violations: number
   lipinski_pass: boolean
+  fraction_csp3?: number
+  num_aromatic_rings?: number
+  heavy_atom_count?: number
+  mol_mr?: number
+  inchikey?: string
+  pains_alerts?: string[]
+  brenk_alerts?: string[]
+  has_assay_interference?: boolean
 }
 
 export interface PredictionResult {
@@ -219,14 +227,96 @@ export interface RawAssayAnalyzeResponse {
   enzyme_health_message: string
   net_control_signal_au: number
   signal_to_background: number
-  computed_points: Array<{ conc_um: number; absorbance: number; inhibition_pct: number }>
+  z_prime_factor: number | null
+  z_prime_grade: string | null
+  total_readings: number
+  computed_points: Array<{
+    conc_um: number
+    absorbance: number
+    absorbance_sd: number | null
+    n_replicates: number
+    raw_absorbances: number[]
+    inhibition_pct: number
+    inhibition_sd: number | null
+  }>
   fitted_ic50_um: number | null
   fitted_ic50_nm: number | null
+  fitted_ic50_ci_low_um: number | null
+  fitted_ic50_ci_high_um: number | null
   fitted_pic50: number | null
   fitted_hill_slope: number | null
   fit_r2: number | null
   fit_converged: boolean
   fit_note: string
+  ml_predicted_ic50_um: number | null
+  ml_model_version: string | null
+}
+
+export interface DynamicPlateSimulateRequest {
+  smiles: string
+  compound_name?: string | null
+  concentrations_um: number[]
+  plate_mode: 'replicates' | 'time_course'
+  replicates: number
+  time_points_min: number[]
+  enzyme_concentration_factor: number
+  enzyme_activity_pct: number
+  substrate_conc_um: number
+  km_um: number
+  inhibition_mode: 'competitive' | 'non_competitive' | 'mixed'
+  incubation_min: number
+  temperature_c: number
+  hill_slope: number
+  noise_cv_pct: number
+  random_seed: number
+  autodock_affinity_kcal?: number | null
+  boltz_affinity_pred_value?: number | null
+}
+
+export interface DynamicPlateRow {
+  row_label: string
+  conc_um: number
+  absorbances: number[]
+  mean_absorbance: number
+  sd_absorbance: number
+  inhibition_pct: number
+  expected_inhibition_pct: number
+  initial_velocity_au_per_min: number | null
+}
+
+export interface DynamicPlateSimulateResponse {
+  compound_name: string | null
+  canonical_smiles: string
+  substrate_name: string
+  wavelength_nm: number
+  plate_mode: 'replicates' | 'time_course'
+  column_labels: string[]
+  total_sample_absorbances: number
+  blank_absorbances: number[]
+  control_absorbances: number[]
+  blank_mean_au: number
+  control_mean_au: number
+  net_control_signal_au: number
+  signal_to_background: number
+  z_prime_factor: number | null
+  enzyme_health_status: 'Healthy' | 'Weak Signal' | 'Degraded / Inactive Enzyme'
+  enzyme_health_message: string
+  inhibition_mode: string
+  cheng_prusoff_factor: number
+  michaelis_saturation_pct: number
+  ml_model_version: string
+  ml_model_algorithm: string
+  ml_reference_ic50_um: number
+  dynamic_apparent_ic50_um: number
+  dynamic_apparent_ic50_nm: number
+  ci95_ic50_low_um: number
+  ci95_ic50_high_um: number
+  fitted_ic50_from_plate_um: number | null
+  fitted_plate_r2: number | null
+  max_tanimoto_similarity: number
+  domain_status: string
+  descriptors: Descriptors
+  rows: DynamicPlateRow[]
 }
 
 export interface IC50EstimateResult {
@@ -470,13 +560,22 @@ export const api = {
     targetId: number,
     payload: {
       compound_name?: string | null
+      smiles?: string | null
       blank_absorbance: number
       control_absorbance: number
+      blank_replicates?: number[] | null
+      control_replicates?: number[] | null
       wavelength_nm?: number | null
-      points: Array<{ conc_um: number; absorbance: number }>
+      points: Array<{ conc_um: number; absorbance?: number; absorbances?: number[] }>
     },
   ) =>
     request<RawAssayAnalyzeResponse>(`/api/targets/${targetId}/assay/analyze-raw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  simulateDynamicPlate: (targetId: number, payload: DynamicPlateSimulateRequest) =>
+    request<DynamicPlateSimulateResponse>(`/api/targets/${targetId}/assay/simulate-plate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
