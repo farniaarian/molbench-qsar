@@ -18,6 +18,7 @@ Welcome to the methodological and architectural documentation for **MolBench** (
 
 | Page | Scope |
 | :--- | :--- |
+| **[[Full Scientific Manuscript\|Scientific-Manuscript]]** | Complete publication-format paper with 300-DPI figures, RDKit `PAINS`/`Brenk` profiling, 7-family Scaffold-CV benchmark, 32-well `pNPP @ 405 nm` microplate kinetics, and 19 CrossRef-verified DOIs |
 | [[Mathematical Methodology\|Mathematical-Methodology]] | $\mathrm{pIC}_{50}$ curation, 2227-D hybrid representation, 7-family Scaffold-Grouped CV, Locally Adaptive Conformal 95% CI, Cheng–Prusoff kinetics, virtual spectrophotometer simulation & raw OD QC |
 | [[Case Study: Pancreatic Lipase\|Case-Study-Pancreatic-Lipase]] | Empirical 7-model leaderboards on Porcine (`P00591`, $N=278$), Human (`P16233`, $N=109$), and Pan-Mammalian (`N=356`) Pancreatic Lipase & prospective `pNPP @ 405 nm / Orlistat` recovery |
 | [[Boltz-2 & Docking Benchmark\|Boltz-2-and-Docking-Benchmark]] | Four-way benchmarking framework, Boltz-2 thermodynamic conversions ($\mathrm{pIC}_{50} = 6 - y$, $\Delta G_{\text{est}}$) & Colab GPU execution protocol |

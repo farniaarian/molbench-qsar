@@ -12,7 +12,7 @@
 
 **An open-source computational medicinal chemistry workbench combining In-Silico $\mathrm{IC}_{50}$ recovery (with Adaptive Conformal 95% intervals and simulated Hill dose–response curves), 7-family Scaffold-CV QSAR modeling (`ExtraTrees`, `RandomForest`, `XGBoost`, `LightGBM`, `TanimotoSVR`, `TanimotoGPR`, `StackingEnsemble`), continuous Champion/Challenger retraining, and four-way benchmarking against `Boltz-2` and `AutoDock Vina`.**
 
-[Live Workbench (`medic.cinnamonroll.ir`)](https://medic.cinnamonroll.ir) · [Wiki](https://github.com/farniaarian/molbench-qsar/wiki) · [Methods](docs/METHODOLOGY.md) · [Lipase Case Study](docs/CASE_STUDY_PANCREATIC_LIPASE.md) · [Boltz-2 Protocol](docs/BOLTZ2_AND_BENCHMARK.md) · [API & Architecture](docs/ARCHITECTURE_AND_API.md) · [مستندات فارسی](docs/README.fa.md)
+[Live Workbench (`medic.cinnamonroll.ir`)](https://medic.cinnamonroll.ir) · **[Full Scientific Paper](docs/MANUSCRIPT.md)** · [Wiki](https://github.com/farniaarian/molbench-qsar/wiki) · [Methods](docs/METHODOLOGY.md) · [Lipase Case Study](docs/CASE_STUDY_PANCREATIC_LIPASE.md) · [Boltz-2 Protocol](docs/BOLTZ2_AND_BENCHMARK.md) · [API & Architecture](docs/ARCHITECTURE_AND_API.md) · [مستندات فارسی](docs/README.fa.md)
 
 </div>
 
@@ -84,6 +84,12 @@ When wet-lab $\mathrm{IC}_{50}$ measurements are unavailable or compromised, Tab
 ---
 
 ## Empirical Results: Pancreatic Lipase Benchmark
+
+> For the complete peer-reviewed-format manuscript with verified RDKit stereochemical/PAINS profiling, full 19-DOI bibliography, and 32-well `pNPP @ 405 nm` microplate kinetics analysis, see **[`docs/MANUSCRIPT.md`](docs/MANUSCRIPT.md)**.
+
+![Seven-Family Murcko Scaffold vs. Random Split Benchmark and v1-to-v3 Progression](docs/figures/fig2_7model_scaffold_benchmark.png)
+
+![Prospective In-Silico IC50 Recovery and Dynamic 32-Well pNPP @ 405 nm Microplate Kinetics](docs/figures/fig3_ic50_recovery_and_32od_plate.png)
 
 ### 1. Seven-Model Murcko Scaffold & Random Split Leaderboards
 
